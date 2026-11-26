@@ -27,14 +27,28 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## Mettre en service un terminal
 
-1. Chrome 119 sur le terminal (la caisse a besoin de Chrome 111 ou plus ; Android 7 s'arrête à 119).
-2. Ouvrir l'espace salle dans Chrome et relever l'identifiant de l'appareil (`salle-…`).
-3. Créer le terminal d'impression relié à ce navigateur (rôle ADMIN) :
-   `POST /api/v1/printing/terminals` `{"name": "Z100C Koffi", "device_id": "salle-…"}`
-   ou `docker compose exec caisse-api python -m caisse.cli create-print-terminal --name "Z100C Koffi" --device salle-…`.
-   Le jeton `pt_…` n'est affiché qu'une fois.
-4. Dans l'appli « Imprimante OsisPos » : adresse de la caisse, jeton, « Enregistrer et démarrer »,
-   puis « Ticket de test ».
+Une fois pour toutes sur le poste : `./scripts/fetch-sdk.sh` puis `./gradlew assembleRelease`
+(toujours compiler sur le **même poste** : l'APK est signé avec sa clé de debug, une autre clé
+empêcherait les mises à jour), et garder l'APK de Chrome 119 arm64 Android 7.0+.
+
+Sur chaque terminal, débogage USB autorisé et branché :
+
+1. Dans Chrome sur le terminal, ouvrir l'espace salle, connecter un serveur, et relever
+   l'identifiant en bas de son menu (`salle-…`).
+2. Administration → Périphériques & Impression → **Terminaux d'impression** → Nouveau terminal :
+   nom + identifiant ; copier le jeton (affiché une seule fois).
+3. Lancer le script, qui vérifie le terminal, ouvre l'écran Date et heure (fuseau Abidjan, à régler
+   à la main : adb n'en a pas le droit), installe Chrome 119 si besoin (signature Google vérifiée),
+   installe l'agent, l'exempte de l'économie de batterie, saisit l'adresse et le jeton (demandé
+   sans être affiché) et propose un ticket de test :
+
+   ```bash
+   ./scripts/install-terminal.sh --chrome ~/chemin/chrome-119-arm64.apk
+   ```
+
+   Options : `--apk` (autre APK de l'agent), `--api` (autre adresse que la prod).
+4. Vérifier dans l'administration que le terminal est « Prêt », faire un envoi en cuisine depuis
+   le terminal (il sort sur le terminal), puis agent arrêté (il sort au comptoir dans les 20 s).
 
 L'agent redémarre tout seul à l'allumage du terminal. Il garde le processeur et le Wi-Fi éveillés.
 
