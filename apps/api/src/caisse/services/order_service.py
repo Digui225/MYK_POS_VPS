@@ -370,7 +370,7 @@ class OrderService:
                 first_sent_at=earlier[0].added_at if earlier else None,
                 order_total_xof=order.total_ttc_xof,
             )
-            job_id = PrintingService(self.db).create_kitchen_ticket_job(order, ticket).id
+            job_id = PrintingService(self.db).create_kitchen_ticket_job(order, ticket, device_id=device_id).id
 
         self.audit.log(
             action="ORDER_DISPATCHED",

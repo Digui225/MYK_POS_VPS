@@ -19,6 +19,7 @@ from caisse.schemas.printing import (
     PrintJobOut,
     PrintTerminalCreate,
     PrintTerminalCreated,
+    PrintTerminalLink,
     PrintTerminalOut,
 )
 from caisse.services.print_terminal_service import PrintTerminalService
@@ -101,12 +102,38 @@ def create_terminal(
     Ce jeton n'est renvoyé qu'une seule fois dans cette réponse."""
     service = PrintTerminalService(db)
     terminal, token = service.create_terminal(
-        name=body.name, user_id=current_user.id, device_id=ctx.device_id
+        name=body.name,
+        user_id=current_user.id,
+        device_id=ctx.device_id,
+        linked_device_id=body.device_id,
     )
     return PrintTerminalCreated(
         terminal=PrintTerminalOut.model_validate(terminal),
         token=token,
     )
+
+
+@router.put(
+    "/terminals/{terminal_id}/device",
+    response_model=PrintTerminalOut,
+    summary="Relier un terminal d'impression au navigateur d'un serveur",
+)
+def link_terminal_device(
+    terminal_id: Annotated[str, Path(description="Identifiant du terminal")],
+    body: PrintTerminalLink,
+    db: DbSession,
+    current_user: Admin,
+    ctx: Ctx,
+) -> PrintTerminalOut:
+    """Les bons cuisine envoyés depuis ce navigateur sortent sur cette imprimante, et elle
+    n'imprime plus que ceux-là. `device_id: null` : elle redevient une imprimante du comptoir.
+
+    Erreurs : `404 TERMINAL_NOT_FOUND`, `409 PRINT_TERMINAL_DEVICE_TAKEN`."""
+    service = PrintTerminalService(db)
+    terminal = service.link_device(
+        terminal_id, body.device_id, user_id=current_user.id, device_id=ctx.device_id
+    )
+    return PrintTerminalOut.model_validate(terminal)
 
 
 @router.post(

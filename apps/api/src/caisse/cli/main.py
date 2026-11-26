@@ -75,6 +75,11 @@ def build_parser() -> argparse.ArgumentParser:
     # Commande create-print-terminal
     terminal_parser = subparsers.add_parser("create-print-terminal", help="Jeton de l'agent d'impression d'un poste")
     terminal_parser.add_argument("--name", required=True, help="Nom du poste (ex: Comptoir)")
+    terminal_parser.add_argument(
+        "--device",
+        default=None,
+        help="Terminal d'un serveur : identifiant du navigateur du même appareil (ex: salle-3fa2b1c9)",
+    )
 
     # Commande fne-worker
     fne_worker_parser = subparsers.add_parser("fne-worker", help="Renvoi automatique des FNE en file (service)")

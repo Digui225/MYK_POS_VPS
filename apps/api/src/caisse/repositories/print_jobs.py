@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from caisse.core.pagination import PageRequest, newest_first
@@ -29,25 +29,28 @@ class PrintJobRepository(BaseRepository[PrintJob]):
             .all()
         )
 
-    def claim_next(self) -> PrintJob | None:
-        """Sélectionne le plus ancien travail en file pour exécution par l'agent."""
+    def claim_next(
+        self, terminal_id: str, is_counter: bool, relay_before: datetime
+    ) -> PrintJob | None:
+        """Plus ancien travail en file que ce terminal peut imprimer.
+
+        Terminal d'un serveur : seulement les travaux qui lui sont destinés. Comptoir : les
+        travaux sans destinataire, et ceux d'un serveur restés en file depuis `relay_before`
+        (terminal éteint, sans papier, hors réseau)."""
+        if is_counter:
+            scope = or_(
+                PrintJob.target_terminal_id.is_(None),
+                PrintJob.created_at <= relay_before,
+            )
+        else:
+            scope = PrintJob.target_terminal_id == terminal_id
         stmt = (
             select(PrintJob)
-            .where(PrintJob.status == "QUEUED")
+            .where(PrintJob.status == "QUEUED", scope)
             .order_by(PrintJob.created_at.asc())
             .limit(1)
         )
-        try:
-            stmt = stmt.with_for_update(skip_locked=True)
-            return self.db.scalar(stmt)
-        except Exception:
-            # Fallback pour SQLite en test
-            return self.db.scalar(
-                select(PrintJob)
-                .where(PrintJob.status == "QUEUED")
-                .order_by(PrintJob.created_at.asc())
-                .limit(1)
-            )
+        return self.db.scalar(stmt.with_for_update(skip_locked=True))
 
     def get_for_update(self, job_id: str) -> PrintJob | None:
         try:

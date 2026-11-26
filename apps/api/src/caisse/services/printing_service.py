@@ -19,6 +19,9 @@ from caisse.schemas.printing import PrinterReport, PrintingStatusOut
 from caisse.services.audit_service import AuditService
 
 OFFLINE_THRESHOLD_SECONDS = 15
+# Bon cuisine destiné au terminal d'un serveur et toujours en file après ce délai : le comptoir
+# l'imprime à sa place (terminal éteint, sans papier, hors réseau).
+KITCHEN_RELAY_SECONDS = 20
 
 
 class PrintingService:
@@ -118,21 +121,49 @@ class PrintingService:
         setting = self.db.query(EstablishmentSetting).first()
         return 42 if setting and setting.print_width and setting.print_width >= 80 else 32
 
-    def create_kitchen_ticket_job(self, order: Order, ticket: KitchenTicket) -> PrintJob:
-        """Bon cuisine d'un envoi, imprimé à la caisse (avec les prix, sans tiroir). Non validé :
-        il part dans la même transaction que les lignes de l'envoi."""
+    def create_kitchen_ticket_job(
+        self, order: Order, ticket: KitchenTicket, device_id: str | None = None
+    ) -> PrintJob:
+        """Bon cuisine d'un envoi (avec les prix, sans tiroir). Envoyé depuis le terminal d'un
+        serveur relié à une imprimante prête : il sort là, et seulement là ; sinon au comptoir.
+        Non validé : il part dans la même transaction que les lignes de l'envoi."""
+        target = self._ready_server_terminal(device_id)
+        width = self._print_width() if target is None else self._terminal_width(target)
         job = PrintJob(
             order_id=order.id,
             job_type=PrintJobType.ORDER_TICKET.value,
-            content=format_kitchen_ticket_text(ticket, width=self._print_width()),
+            content=format_kitchen_ticket_text(ticket, width=width),
             open_drawer=False,
             cut=True,
             is_duplicate=False,
             status="QUEUED",
+            target_terminal_id=target.id if target is not None else None,
         )
         self.repo.add(job)
         self.db.flush()
         return job
+
+    def _ready_server_terminal(self, device_id: str | None) -> PrintTerminal | None:
+        """Imprimante du terminal du serveur, si elle s'est signalée à l'instant et a du papier.
+        Sinon le bon part directement au comptoir, sans attendre le délai de relais."""
+        if not device_id:
+            return None
+        terminal = self.terminal_repo.active_by_device(device_id)
+        if terminal is None or terminal.last_seen_at is None:
+            return None
+        now = datetime.now(timezone.utc)
+        if terminal.last_seen_at < now - timedelta(seconds=OFFLINE_THRESHOLD_SECONDS):
+            return None
+        printer = terminal.printer_status or {}
+        if not printer.get("online") or printer.get("paper") == "empty":
+            return None
+        return terminal
+
+    @staticmethod
+    def _terminal_width(terminal: PrintTerminal) -> int:
+        """Largeur rapportée par l'agent du terminal (32 caractères par défaut, papier 58 mm)."""
+        width = (terminal.printer_status or {}).get("width")
+        return width if isinstance(width, int) and 16 <= width <= 96 else 32
 
     def create_receipt_job(
         self,
@@ -376,7 +407,11 @@ class PrintingService:
 
         job = None
         if printer.online:
-            job = self.repo.claim_next()
+            job = self.repo.claim_next(
+                terminal_id=terminal.id,
+                is_counter=terminal.device_id is None,
+                relay_before=now - timedelta(seconds=KITCHEN_RELAY_SECONDS),
+            )
             if job is not None:
                 job.status = "PRINTING"
                 job.attempts = (job.attempts or 0) + 1
@@ -423,6 +458,9 @@ class PrintingService:
                 status_code=status.HTTP_409_CONFLICT,
             )
 
+        if not printed and job.target_terminal_id is not None:
+            return self._relay_to_counter(job, terminal, error, device_id)
+
         job.status = final_status
         if printed:
             job.printed_at = datetime.now(timezone.utc)
@@ -432,6 +470,33 @@ class PrintingService:
 
         self.audit.log(
             action="PRINT_JOB_COMPLETED" if printed else "PRINT_JOB_FAILED",
+            entity="PRINT_JOB",
+            entity_id=job.id,
+            user_id=None,
+            after={
+                "status": job.status,
+                "job_type": job.job_type,
+                "attempts": job.attempts,
+                "terminal": terminal.name,
+                "error": job.error_message,
+            },
+            device_id=device_id or terminal.name,
+        )
+        self.db.commit()
+        return job
+
+    def _relay_to_counter(
+        self, job: PrintJob, terminal: PrintTerminal, error: str | None, device_id: str | None
+    ) -> PrintJob:
+        """Le terminal du serveur n'a pas pu imprimer son bon : il repart en file pour le
+        comptoir, qui l'imprime au prochain passage de son agent."""
+        job.status = "QUEUED"
+        job.target_terminal_id = None
+        job.terminal_id = None
+        job.claimed_at = None
+        job.error_message = (error or "Échec signalé par l'agent d'impression")[:500]
+        self.audit.log(
+            action="PRINT_JOB_RELAYED",
             entity="PRINT_JOB",
             entity_id=job.id,
             user_id=None,
@@ -464,6 +529,7 @@ class PrintingService:
         job.status = "QUEUED"
         job.claimed_at = None
         job.terminal_id = None
+        job.target_terminal_id = None  # relancé depuis la caisse : il sort au comptoir
         job.error_message = None
 
         self.audit.log(

@@ -22,10 +22,28 @@ class PrintTerminalRepository:
             )
         )
 
+    def active_by_device(self, device_id: str) -> PrintTerminal | None:
+        """Terminal d'impression actif lié au navigateur `device_id` (terminal d'un serveur)."""
+        return self.db.scalar(
+            select(PrintTerminal).where(
+                PrintTerminal.device_id == device_id,
+                PrintTerminal.revoked_at.is_(None),
+            )
+        )
+
+    def by_device(self, device_id: str) -> PrintTerminal | None:
+        return self.db.scalar(select(PrintTerminal).where(PrintTerminal.device_id == device_id))
+
     def latest_seen(self) -> PrintTerminal | None:
+        """Imprimante du comptoir vue le plus récemment (les terminaux des serveurs n'impriment
+        ni tickets ni rapports : ils ne comptent pas)."""
         return self.db.scalar(
             select(PrintTerminal)
-            .where(PrintTerminal.revoked_at.is_(None), PrintTerminal.last_seen_at.is_not(None))
+            .where(
+                PrintTerminal.revoked_at.is_(None),
+                PrintTerminal.last_seen_at.is_not(None),
+                PrintTerminal.device_id.is_(None),
+            )
             .order_by(PrintTerminal.last_seen_at.desc())
             .limit(1)
         )

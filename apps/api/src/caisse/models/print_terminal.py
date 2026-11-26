@@ -17,6 +17,10 @@ class PrintTerminal(Base, TimestampMixin):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
     name: Mapped[str] = mapped_column(String(60), unique=True, nullable=False)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    # Terminal d'un serveur : identifiant (X-Device-Id) du navigateur du même appareil. Les bons
+    # cuisine envoyés depuis ce navigateur sortent sur cette imprimante ; un terminal lié ne prend
+    # que ces bons-là. Null : imprimante du comptoir (tickets, tiroir, rapports, relais).
+    device_id: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # mis à jour à chaque interrogation de l'agent : sert d'indicateur « agent en ligne »
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

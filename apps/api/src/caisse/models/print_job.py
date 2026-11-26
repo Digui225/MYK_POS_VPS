@@ -30,7 +30,13 @@ class PrintJob(Base, TimestampMixin):
         String(36), ForeignKey("print_terminals.id", ondelete="SET NULL"), nullable=True
     )
     attempts: Mapped[int] = mapped_column(default=0, nullable=False)
+    # Terminal qui doit l'imprimer (bon cuisine d'un serveur) ; null : le comptoir.
+    # Le comptoir prend le relais s'il n'est pas pris à temps ou si son impression échoue.
+    target_terminal_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("print_terminals.id", ondelete="SET NULL"), nullable=True
+    )
 
     # Relationships
     order = relationship("Order")
     terminal = relationship("PrintTerminal", foreign_keys=[terminal_id])
+    target_terminal = relationship("PrintTerminal", foreign_keys=[target_terminal_id])

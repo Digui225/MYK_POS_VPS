@@ -35,6 +35,22 @@ class AgentResultIn(BaseModel):
 
 class PrintTerminalCreate(BaseModel):
     name: str = Field(min_length=1, max_length=60, examples=["Comptoir"])
+    device_id: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Terminal d'un serveur : identifiant du navigateur du même appareil "
+        "(menu de l'espace salle). Vide : imprimante du comptoir.",
+        examples=["salle-3fa2b1c9"],
+    )
+
+
+class PrintTerminalLink(BaseModel):
+    device_id: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Identifiant du navigateur du même appareil ; null pour délier",
+        examples=["salle-3fa2b1c9"],
+    )
 
 
 class PrintTerminalOut(BaseModel):
@@ -42,6 +58,9 @@ class PrintTerminalOut(BaseModel):
 
     id: str = Field(description="Identifiant du terminal")
     name: str = Field(description="Nom du terminal")
+    device_id: str | None = Field(
+        default=None, description="Navigateur relié (terminal d'un serveur) ; null : comptoir"
+    )
     revoked_at: datetime | None = Field(default=None, description="Révocation du jeton ; null si actif")
     last_seen_at: datetime | None = Field(default=None, description="Dernière interrogation de son agent")
     printer_status: dict[str, Any] = Field(default_factory=dict, description="Dernier état d'imprimante rapporté")
@@ -75,4 +94,7 @@ class PrintJobOut(BaseModel):
     attempts: int = Field(default=0, description="Nombre de prises par un agent")
     error_message: str | None = Field(default=None, description="Dernière erreur")
     is_duplicate: bool = Field(default=False, description="Duplicata de ticket")
+    target_terminal_id: str | None = Field(
+        default=None, description="Terminal du serveur qui doit l'imprimer ; null : le comptoir"
+    )
     created_at: datetime = Field(description="Date de création")

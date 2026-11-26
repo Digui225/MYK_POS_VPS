@@ -1,0 +1,6 @@
+.gradle/
+build/
+local.properties
+*.apk
+# Bibliothèque du fabricant (Ciontek) : récupérée sur le terminal par scripts/fetch-sdk.sh
+app/src/main/jniLibs/
