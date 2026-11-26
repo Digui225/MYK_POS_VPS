@@ -183,3 +183,15 @@ def test_link_and_unlink_a_terminal(client: TestClient, admin: dict[str, str]) -
 
     freed = client.put(f"/api/v1/printing/terminals/{other['id']}/device", headers=admin, json={"device_id": None})
     assert freed.status_code == 200 and freed.json()["device_id"] is None
+
+
+def test_revoking_a_terminal_frees_its_device(client: TestClient, admin: dict[str, str]) -> None:
+    old = _terminal(client, admin, "Z100C ancien", device_id="salle-cccc3333")
+    res = client.post(f"/api/v1/printing/terminals/{old['id']}/revoke", headers=admin)
+    assert res.status_code == 200, res.text
+    assert res.json()["device_id"] is None
+
+    new = client.post(
+        "/api/v1/printing/terminals", headers=admin, json={"name": "Z100C nouveau", "device_id": "salle-cccc3333"}
+    )
+    assert new.status_code == 201, new.text

@@ -8369,6 +8369,98 @@
         }
       }
     },
+    "/api/v1/printing/terminals/{terminal_id}/device": {
+      "put": {
+        "tags": [
+          "Impression & Tiroir"
+        ],
+        "summary": "Relier un terminal d'impression au navigateur d'un serveur",
+        "description": "Les bons cuisine envoy\u00e9s depuis ce navigateur sortent sur cette imprimante, et elle\nn'imprime plus que ceux-l\u00e0. `device_id: null` : elle redevient une imprimante du comptoir.\n\nErreurs : `404 TERMINAL_NOT_FOUND`, `409 PRINT_TERMINAL_DEVICE_TAKEN`.",
+        "operationId": "link_terminal_device_api_v1_printing_terminals__terminal_id__device_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "terminal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Identifiant du terminal",
+              "title": "Terminal Id"
+            },
+            "description": "Identifiant du terminal"
+          },
+          {
+            "name": "X-Device-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-request-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Request-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintTerminalLink"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintTerminalOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/printing/terminals/{terminal_id}/revoke": {
       "post": {
         "tags": [
@@ -14927,6 +15019,18 @@
             "description": "Duplicata de ticket",
             "default": false
           },
+          "target_terminal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Terminal Id",
+            "description": "Terminal du serveur qui doit l'imprimer ; null : le comptoir"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -14953,6 +15057,22 @@
             "title": "Name",
             "examples": [
               "Comptoir"
+            ]
+          },
+          "device_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Id",
+            "description": "Terminal d'un serveur : identifiant du navigateur du m\u00eame appareil (menu de l'espace salle). Vide : imprimante du comptoir.",
+            "examples": [
+              "salle-3fa2b1c9"
             ]
           }
         },
@@ -14981,6 +15101,28 @@
         ],
         "title": "PrintTerminalCreated"
       },
+      "PrintTerminalLink": {
+        "properties": {
+          "device_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Id",
+            "description": "Identifiant du navigateur du m\u00eame appareil ; null pour d\u00e9lier",
+            "examples": [
+              "salle-3fa2b1c9"
+            ]
+          }
+        },
+        "type": "object",
+        "title": "PrintTerminalLink"
+      },
       "PrintTerminalOut": {
         "properties": {
           "id": {
@@ -14992,6 +15134,18 @@
             "type": "string",
             "title": "Name",
             "description": "Nom du terminal"
+          },
+          "device_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Id",
+            "description": "Navigateur reli\u00e9 (terminal d'un serveur) ; null : comptoir"
           },
           "revoked_at": {
             "anyOf": [

@@ -531,6 +531,12 @@ Champs ajoutés (rétrocompatibles) :
 | GET | `/printing/jobs?status=` | C / R / A | File d'impression |
 | POST | `/printing/jobs/{id}/retry` | C / R / A | Rejeu d'un ticket en file |
 | POST | `/printing/test` | A | Ticket de test (configuration) |
+| GET | `/printing/terminals` | A | Terminaux d'impression (`device_id`, dernière interrogation, état de l'imprimante) |
+| POST | `/printing/terminals` | A | Créer un terminal ; `device_id` facultatif (terminal d'un serveur). Jeton `pt_…` renvoyé une seule fois |
+| PUT | `/printing/terminals/{id}/device` | A | Relier le terminal au navigateur `device_id` d'un serveur, ou le délier (`null`). `409 PRINT_TERMINAL_DEVICE_TAKEN` |
+| POST | `/printing/terminals/{id}/revoke` | A | Révoquer le jeton d'un terminal |
+
+**Bons cuisine sur le terminal du serveur (26/11/2026, D22, rétrocompatible).** Un envoi en cuisine fait depuis un navigateur (`X-Device-Id`) relié à un terminal d'impression prêt (vu il y a moins de 15 s, imprimante en ligne, papier) crée un travail destiné à ce terminal (`PrintJobOut.target_terminal_id`) : il sort là, et seulement là. Le comptoir (terminal sans `device_id`) l'imprime à sa place s'il est toujours en file après 20 s ou si le terminal signale un échec (le travail repart en file, audit `PRINT_JOB_RELAYED`). Un terminal relié ne prend jamais les tickets, tiroirs et rapports ; `/printing/status` ne compte que les imprimantes du comptoir. Champs ajoutés : `device_id` dans `PrintTerminalCreate` et `PrintTerminalOut`, `target_terminal_id` dans `PrintJobOut`.
 
 ```http
 GET /api/v1/printing/status

@@ -125,12 +125,15 @@ class PrintTerminalService:
 
         if terminal.revoked_at is None:
             terminal.revoked_at = datetime.now(timezone.utc)
+            # L'appareil du serveur est libéré : il pourra être relié à un nouveau terminal
+            released = terminal.device_id
+            terminal.device_id = None
             self.audit.log(
                 action="PRINT_TERMINAL_REVOKED",
                 entity="PRINT_TERMINAL",
                 entity_id=terminal.id,
                 user_id=user_id,
-                after={"name": terminal.name},
+                after={"name": terminal.name, "released_device_id": released},
                 device_id=device_id,
             )
             self.db.commit()
