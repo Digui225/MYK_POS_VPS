@@ -3,7 +3,7 @@
 #
 #   ./scripts/install-terminal.sh [--chrome chrome119.apk] [--apk app-release.apk] [--api URL]
 #
-# Étapes : vérification du terminal, fuseau Abidjan (réglé à la main, écran ouvert par le script), Chrome 119 (signature Google vérifiée),
+# Étapes : vérification du terminal, fuseau Abidjan, Chrome 119 (signature Google vérifiée),
 # agent d'impression, exemption d'économie de batterie, adresse + jeton de l'agent, ticket de test.
 # Le jeton (créé dans Administration → Impression → Terminaux d'impression) est demandé sans
 # être affiché ni gardé dans l'historique.
@@ -63,13 +63,32 @@ ok "$MODEL, Android $ANDROID"
 adb shell pm path com.a26c.demo >/dev/null 2>&1 \
   || warn "Appli de démonstration Ciontek absente (sans effet si l'APK de l'agent est déjà compilé)"
 
+# --- Jeton, demandé tout de suite : coller pendant une étape longue l'afficherait en clair -------
+step "Jeton du terminal"
+echo "  Dans l'administration (Impression → Terminaux d'impression → Nouveau terminal), créer le"
+echo "  terminal avec l'identifiant affiché en bas du menu du serveur (salle-…), puis copier le jeton."
+TOKEN=""
+while [[ ! "$TOKEN" =~ ^pt_[A-Za-z0-9_-]{20,}$ ]]; do
+  read -r -t 0.1 -s -n 10000 _ 2>/dev/null || true # oublie ce qui a été tapé en avance
+  read -r -s -p "  Jeton (pt_…, non affiché) : " TOKEN; echo
+  TOKEN="${TOKEN//[[:space:]]/}"
+  [[ "$TOKEN" =~ ^pt_[A-Za-z0-9_-]{20,}$ ]] || echo "  Le jeton commence par pt_ et ne contient que lettres, chiffres, - et _"
+done
+ok "Jeton reçu (${#TOKEN} caractères)"
+
 # --- 2. Fuseau horaire -------------------------------------------------------------------------
 step "2. Fuseau horaire"
 TZ_NOW=$(adb shell getprop persist.sys.timezone | tr -d '\r')
+if [ "$TZ_NOW" != "Africa/Abidjan" ]; then
+  # Le Z100C laisse adb écrire la propriété ; la liste d'Android 7 n'a pas Abidjan
+  # (seulement Londres et Casablanca, avec heure d'été)
+  adb shell setprop persist.sys.timezone Africa/Abidjan >/dev/null 2>&1 || true
+  TZ_NOW=$(adb shell getprop persist.sys.timezone | tr -d '\r')
+fi
 if [ "$TZ_NOW" = "Africa/Abidjan" ]; then
-  ok "Déjà sur Africa/Abidjan"
+  ok "Africa/Abidjan (heure $(adb shell date +%H:%M | tr -d '\r'))"
 else
-  # adb n'a pas le droit de changer le fuseau (SET_TIME_ZONE) : on ouvre l'écran Date et heure
+  # Sinon, à la main depuis l'écran Date et heure
   warn "Fuseau « $TZ_NOW » : régler « Abidjan » sur le terminal (écran Date et heure ouvert)"
   adb shell am start -a android.settings.DATE_SETTINGS >/dev/null
   read -r -p "  Entrée quand c'est fait… " _
@@ -112,14 +131,6 @@ adb shell dumpsys deviceidle whitelist | grep -q "$PKG" && ok "Exempté de l'éc
 
 # --- 5. Configuration de l'agent ---------------------------------------------------------------
 step "5. Adresse de la caisse et jeton du terminal"
-echo "  Dans l'administration (Impression → Terminaux d'impression → Nouveau terminal), créer le"
-echo "  terminal avec l'identifiant affiché en bas du menu du serveur (salle-…), puis copier le jeton."
-TOKEN=""
-while [[ ! "$TOKEN" =~ ^pt_[A-Za-z0-9_-]{20,}$ ]]; do
-  read -r -s -p "  Jeton (pt_…, non affiché) : " TOKEN; echo
-  [[ "$TOKEN" =~ ^pt_[A-Za-z0-9_-]{20,}$ ]] || echo "  Le jeton commence par pt_ et ne contient que lettres, chiffres, - et _"
-done
-
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell am force-stop $PKG
 adb shell am start -n $PKG/.MainActivity >/dev/null

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 7.0 (Ciontek Z100C) ne connaît pas les racines de Let's Encrypt : le certificat de la
+  caisse (chaîne YE1 → Root YE → ISRG Root X2) y était refusé (SSLHandshakeException). On ajoute
+  ISRG Root X1 et X2 (letsencrypt.org/certs, empreintes SHA-256 vérifiées) aux autorités du système.
+-->
+<network-security-config>
+    <base-config>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/isrg_root_x1" />
+            <certificates src="@raw/isrg_root_x2" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

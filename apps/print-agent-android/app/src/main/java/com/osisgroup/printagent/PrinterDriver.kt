@@ -3,6 +3,7 @@ package com.osisgroup.printagent
 import android.content.Context
 import android.util.Log
 import vpos.apipackage.Print
+import vpos.apipackage.Sys
 import java.io.File
 
 /** État de l'imprimante, rapporté à l'API à chaque interrogation. */
@@ -16,11 +17,22 @@ class PrintFailed(message: String) : Exception(message)
  */
 class PrinterDriver private constructor(private val debugDir: File?) {
 
+    init {
+        powerOn()
+    }
+
+    /** Allume le module de l'imprimante (éteint après un redémarrage du terminal). */
+    private fun powerOn() {
+        val ret = Sys.Lib_Setpower(1)
+        Log.i(TAG, "Lib_Setpower(1) = $ret")
+    }
+
     @Synchronized
     fun state(): PrinterState {
         // Comme la démo du fabricant : initialiser avant de demander l'état
         val init = prnInit()
         val ret = if (init != 0) init else checkStatus()
+        if (ret == NO_RESPONSE) powerOn() // l'imprimante ne répond pas : on la rallume pour le prochain essai
         Log.i(TAG, "état = $ret")
         return when (ret) {
             0 -> PrinterState(online = true, paper = "ok", detail = "Prête")
@@ -117,5 +129,6 @@ class PrinterDriver private constructor(private val debugDir: File?) {
         const val NO_PAPER = -1
         const val TOO_HOT = -2
         const val LOW_VOLTAGE = -3
+        const val NO_RESPONSE = -1002
     }
 }

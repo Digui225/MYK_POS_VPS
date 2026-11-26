@@ -11,8 +11,8 @@ android {
         applicationId = "com.osisgroup.printagent"
         minSdk = 24 // Android 7.0 (Ciontek Z100C)
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 4
+        versionName = "1.0.3"
         // La bibliothèque du fabricant n'existe qu'en 32 bits dans son SDK de démonstration
         ndk { abiFilters += listOf("armeabi-v7a") }
     }

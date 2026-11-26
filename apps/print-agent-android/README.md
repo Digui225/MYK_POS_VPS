@@ -37,8 +37,8 @@ Sur chaque terminal, débogage USB autorisé et branché :
    l'identifiant en bas de son menu (`salle-…`).
 2. Administration → Périphériques & Impression → **Terminaux d'impression** → Nouveau terminal :
    nom + identifiant ; copier le jeton (affiché une seule fois).
-3. Lancer le script, qui vérifie le terminal, ouvre l'écran Date et heure (fuseau Abidjan, à régler
-   à la main : adb n'en a pas le droit), installe Chrome 119 si besoin (signature Google vérifiée),
+3. Lancer le script, qui demande d'abord le jeton (le coller à cette question, pas avant), vérifie
+   le terminal, règle le fuseau Abidjan, installe Chrome 119 si besoin (signature Google vérifiée),
    installe l'agent, l'exempte de l'économie de batterie, saisit l'adresse et le jeton (demandé
    sans être affiché) et propose un ticket de test :
 
@@ -58,6 +58,8 @@ L'agent redémarre tout seul à l'allumage du terminal. Il garde le processeur e
 |---|---|
 | État `-1` | Plus de papier |
 | État `-2` / `-3` | Imprimante trop chaude / batterie trop faible |
-| État `-1002` | L'imprimante ne répond pas : le SDK exige `Lib_PrnInit` puis la police avant l'état |
+| État `-1002` | L'imprimante ne répond pas : module éteint (après un redémarrage, l'agent le rallume avec `Sys.Lib_Setpower(1)`), ou police non réglée avant l'état |
+| « Caisse injoignable (SSLHandshakeException) » | Android 7.0 ne connaît pas les racines Let's Encrypt : l'appli embarque ISRG Root X1/X2 (`res/raw`, `network_security_config.xml`) ; à mettre à jour si Let's Encrypt change de racine |
+| « Jeton refusé (401) » | Jeton mal collé ou révoqué : révoquer le terminal, en créer un nouveau, relancer le script et coller le jeton **à la première question** |
 | Aucun journal de l'appli | Le terminal filtre les journaux (`log.tag=E`) : `adb shell setprop log.tag.PrinterDriver V` |
 | Voir le dernier ticket (build debug) | `adb exec-out run-as com.osisgroup.printagent cat cache/last-ticket.png > ticket.png` |
