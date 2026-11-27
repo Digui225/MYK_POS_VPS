@@ -141,6 +141,7 @@ def test_dispatch_prints_a_kitchen_ticket_without_drinks(
 
     jobs = _kitchen_jobs(db_session, note["id"])
     assert len(jobs) == 1 and jobs[0].id == body["kitchen_ticket_job_id"]
+    assert body["kitchen_ticket_target"] == "COUNTER"  # pas de terminal relié à ce téléphone
     ticket = jobs[0].content
     assert "CUISINE" in ticket
     assert "T1 - NOTE 1" in ticket.upper()
@@ -224,6 +225,7 @@ def test_drinks_only_dispatch_prints_no_ticket(
     assert res.status_code == 200
     assert res.json()["kitchen_lines_count"] == 0
     assert res.json()["kitchen_ticket_job_id"] is None
+    assert res.json()["kitchen_ticket_target"] is None
     assert _kitchen_jobs(db_session, note["id"]) == []
 
 

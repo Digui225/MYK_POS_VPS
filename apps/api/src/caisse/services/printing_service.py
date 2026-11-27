@@ -123,11 +123,20 @@ class PrintingService:
 
     def create_kitchen_ticket_job(
         self, order: Order, ticket: KitchenTicket, device_id: str | None = None
-    ) -> PrintJob:
+    ) -> tuple[PrintJob, str]:
         """Bon cuisine d'un envoi (avec les prix, sans tiroir). Envoyé depuis le terminal d'un
         serveur relié à une imprimante prête : il sort là, et seulement là ; sinon au comptoir.
-        Non validé : il part dans la même transaction que les lignes de l'envoi."""
+        Non validé : il part dans la même transaction que les lignes de l'envoi.
+
+        Renvoie aussi où il part, pour le message du serveur : TERMINAL, COUNTER (pas de
+        terminal relié à cet appareil) ou COUNTER_FALLBACK (terminal relié mais pas prêt)."""
         target = self._ready_server_terminal(device_id)
+        if target is not None:
+            where = "TERMINAL"
+        elif device_id and self.terminal_repo.active_by_device(device_id) is not None:
+            where = "COUNTER_FALLBACK"
+        else:
+            where = "COUNTER"
         width = self._print_width() if target is None else self._terminal_width(target)
         job = PrintJob(
             order_id=order.id,
@@ -141,7 +150,7 @@ class PrintingService:
         )
         self.repo.add(job)
         self.db.flush()
-        return job
+        return job, where
 
     def _ready_server_terminal(self, device_id: str | None) -> PrintTerminal | None:
         """Imprimante du terminal du serveur, si elle s'est signalée à l'instant et a du papier.

@@ -329,12 +329,14 @@ Idempotency-Key: 0b7e...
 
 200
 { "order": { ...commande complète, "dispatch_count": 2, "bill_requested_at": null... },
-  "dispatch_no": 2, "kitchen_lines_count": 1, "kitchen_ticket_job_id": "..." }
+  "dispatch_no": 2, "kitchen_lines_count": 1, "kitchen_ticket_job_id": "...",
+  "kitchen_ticket_target": "TERMINAL" }
 ```
 
 - Toutes les lignes, le numéro d'envoi (`dispatch_count` de la commande, `dispatch_no` de chaque ligne) et le bon cuisine sont validés **ensemble** : une ligne refusée (produit introuvable…) n'enregistre rien. Même clé et même corps : la première réponse est rejouée sans rien doubler ; même clé, autre corps : `409`.
 - `seat` (facultatif) : `0` = pour la table, `1..n` = convive.
 - **Bon cuisine** : mis en file sur l'imprimante de la caisse (`job_type` `ORDER_TICKET`, sans tiroir), avec seulement les lignes dont la catégorie n'est pas une boisson (`kind` ≠ `DRINK`) ; aucun bon si l'envoi ne contient que des boissons. Il porte la table et la note (ou « A EMPORTER » / « LIVRAISON »), le serveur, les couverts, l'heure, le numéro d'envoi, « *** AJOUT *** » à partir du 2ᵉ envoi, les convives et les notes de ligne. **Depuis le 16/11/2026 (D18)** : prix de chaque ligne (quantité × prix unitaire), « TOTAL ENVOI » (sans les boissons) et, sur un ajout, le total de la note et le rappel « Déjà envoyé (HH:MM) » des plats des envois précédents ; le texte contient des codes de mise en forme ESC/POS (bandeau blanc sur noir, lieu en double taille, plats en gras et double hauteur), sans octet nul, que l'agent transmet tels quels. Aucun changement de route ni de schéma.
+- `kitchen_ticket_target` (depuis le 27/11/2026) : où part le bon, pour le message du serveur. `TERMINAL` = terminal d'impression relié à l'appareil qui envoie (D22) ; `COUNTER` = comptoir, aucun terminal relié à cet appareil ; `COUNTER_FALLBACK` = un terminal est relié mais hors ligne ou sans papier au moment de l'envoi ; `null` sans bon cuisine. Un relais au comptoir décidé plus tard (bon resté en file 20 s, échec) n'y apparaît pas.
 - Un nouvel envoi efface la demande d'addition (`bill_requested_at`).
 - Diffusion WebSocket `ORDER_UPDATED` (avec `dispatch_no`) après validation.
 

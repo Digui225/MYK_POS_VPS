@@ -13941,6 +13941,23 @@
             ],
             "title": "Kitchen Ticket Job Id",
             "description": "Bon cuisine mis en file d'impression (caisse)"
+          },
+          "kitchen_ticket_target": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "TERMINAL",
+                  "COUNTER",
+                  "COUNTER_FALLBACK"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kitchen Ticket Target",
+            "description": "O\u00f9 part le bon : TERMINAL (terminal du serveur), COUNTER (comptoir, pas de terminal reli\u00e9), COUNTER_FALLBACK (terminal reli\u00e9 mais hors ligne ou sans papier) ; null sans bon cuisine"
           }
         },
         "type": "object",

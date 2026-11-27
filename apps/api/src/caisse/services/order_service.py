@@ -342,6 +342,7 @@ class OrderService:
         self.db.flush()
 
         job_id: str | None = None
+        ticket_target: str | None = None
         if kitchen_lines:
             server = order.served_by or (user if user.role == UserRole.SERVEUR else None)
             # Rappel des plats des envois précédents (encore sur la note), sans prix
@@ -370,7 +371,8 @@ class OrderService:
                 first_sent_at=earlier[0].added_at if earlier else None,
                 order_total_xof=order.total_ttc_xof,
             )
-            job_id = PrintingService(self.db).create_kitchen_ticket_job(order, ticket, device_id=device_id).id
+            job, ticket_target = PrintingService(self.db).create_kitchen_ticket_job(order, ticket, device_id=device_id)
+            job_id = job.id
 
         self.audit.log(
             action="ORDER_DISPATCHED",
@@ -384,6 +386,7 @@ class OrderService:
                 ],
                 "kitchen_lines": len(kitchen_lines),
                 "kitchen_ticket_job_id": job_id,
+                "kitchen_ticket_target": ticket_target,
             },
             device_id=device_id,
         )
@@ -392,6 +395,7 @@ class OrderService:
             dispatch_no=dispatch_no,
             kitchen_lines_count=len(kitchen_lines),
             kitchen_ticket_job_id=job_id,
+            kitchen_ticket_target=ticket_target,
         )
 
     def _next_order_number(self, business_date: str) -> str:

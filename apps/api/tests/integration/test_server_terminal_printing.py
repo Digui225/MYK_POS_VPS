@@ -52,10 +52,13 @@ def _result(client: TestClient, terminal: dict[str, str], job_id: str, printed: 
 FOUFOU = "foufou"
 
 
-def _send(client: TestClient, salle: dict[str, Any], key: str) -> str:  # noqa: F811
+def _send(client: TestClient, salle: dict[str, Any], key: str, target: str | None = None) -> str:  # noqa: F811
     note = _open_note(client, salle["koffi"], table_id="tbl-01", allow_multiple=True)
     res = _dispatch(client, salle["koffi"], note["id"], key, [{"product_id": salle[FOUFOU], "quantity": 1}])
     assert res.status_code == 200, res.text
+    if target is not None:
+        # où le bon part, pour le message affiché au serveur
+        assert res.json()["kitchen_ticket_target"] == target
     return str(note["id"])
 
 
@@ -66,7 +69,7 @@ def test_ticket_prints_on_the_waiter_terminal_only(
     z100c = _terminal(client, admin, "Z100C Koffi", device_id=TEL)
     _poll(client, z100c)  # le terminal s'est signalé, imprimante prête
 
-    order_id = _send(client, salle, "envoi-z100c-1")
+    order_id = _send(client, salle, "envoi-z100c-1", target="TERMINAL")
     [job] = _kitchen_jobs(db_session, order_id)
     assert job.target_terminal_id == z100c["id"]
 
@@ -90,6 +93,7 @@ def test_waiter_terminal_never_takes_counter_jobs(
     note = _open_note(client, salle["caisse"], table_id="tbl-02")
     res = _dispatch(client, salle["caisse"], note["id"], "envoi-caisse-1", [{"product_id": salle[FOUFOU], "quantity": 1}])
     assert res.status_code == 200, res.text
+    assert res.json()["kitchen_ticket_target"] == "COUNTER"
     [job] = _kitchen_jobs(db_session, note["id"])
     assert job.target_terminal_id is None
     assert _poll(client, z100c) is None
@@ -119,7 +123,7 @@ def test_terminal_not_ready_sends_the_ticket_to_the_counter(
     if report is not None:
         _poll(client, z100c, report)
 
-    order_id = _send(client, salle, "envoi-z100c-pas-pret")
+    order_id = _send(client, salle, "envoi-z100c-pas-pret", target="COUNTER_FALLBACK")
     [job] = _kitchen_jobs(db_session, order_id)
     assert job.target_terminal_id is None
     taken = _poll(client, comptoir)
