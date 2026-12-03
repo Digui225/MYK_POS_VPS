@@ -24,6 +24,7 @@ from caisse.repositories.sessions import CashSessionRepository
 from caisse.repositories.tables import TableRepository
 from caisse.schemas.orders import (
     BestSellerResponse,
+    KitchenTicketTarget,
     OrderCancelRequest,
     OrderCreateRequest,
     OrderDispatchRequest,
@@ -342,7 +343,7 @@ class OrderService:
         self.db.flush()
 
         job_id: str | None = None
-        ticket_target: str | None = None
+        ticket_target: KitchenTicketTarget | None = None
         if kitchen_lines:
             server = order.served_by or (user if user.role == UserRole.SERVEUR else None)
             # Rappel des plats des envois précédents (encore sur la note), sans prix

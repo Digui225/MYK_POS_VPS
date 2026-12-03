@@ -15,6 +15,7 @@ from caisse.models.print_terminal import PrintTerminal
 from caisse.models.settings import EstablishmentSetting
 from caisse.repositories.print_jobs import PrintJobRepository
 from caisse.repositories.print_terminals import PrintTerminalRepository
+from caisse.schemas.orders import KitchenTicketTarget
 from caisse.schemas.printing import PrinterReport, PrintingStatusOut
 from caisse.services.audit_service import AuditService
 
@@ -123,7 +124,7 @@ class PrintingService:
 
     def create_kitchen_ticket_job(
         self, order: Order, ticket: KitchenTicket, device_id: str | None = None
-    ) -> tuple[PrintJob, str]:
+    ) -> tuple[PrintJob, KitchenTicketTarget]:
         """Bon cuisine d'un envoi (avec les prix, sans tiroir). Envoyé depuis le terminal d'un
         serveur relié à une imprimante prête : il sort là, et seulement là ; sinon au comptoir.
         Non validé : il part dans la même transaction que les lignes de l'envoi.
@@ -131,6 +132,7 @@ class PrintingService:
         Renvoie aussi où il part, pour le message du serveur : TERMINAL, COUNTER (pas de
         terminal relié à cet appareil) ou COUNTER_FALLBACK (terminal relié mais pas prêt)."""
         target = self._ready_server_terminal(device_id)
+        where: KitchenTicketTarget
         if target is not None:
             where = "TERMINAL"
         elif device_id and self.terminal_repo.active_by_device(device_id) is not None:

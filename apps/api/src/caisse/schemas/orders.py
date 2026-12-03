@@ -78,12 +78,16 @@ class OrderDispatchRequest(BaseRequestSchema):
     items: list[OrderItemAddRequest] = Field(..., min_length=1, max_length=100)
 
 
+# Où part le bon cuisine d'un envoi (D22)
+KitchenTicketTarget = Literal["TERMINAL", "COUNTER", "COUNTER_FALLBACK"]
+
+
 class OrderDispatchResponse(BaseSchema):
     order: OrderResponse
     dispatch_no: int
     kitchen_lines_count: int = Field(description="Lignes parties sur le bon cuisine (boissons exclues)")
     kitchen_ticket_job_id: str | None = Field(None, description="Bon cuisine mis en file d'impression (caisse)")
-    kitchen_ticket_target: Literal["TERMINAL", "COUNTER", "COUNTER_FALLBACK"] | None = Field(
+    kitchen_ticket_target: KitchenTicketTarget | None = Field(
         None,
         description=(
             "Où part le bon : TERMINAL (terminal du serveur), COUNTER (comptoir, pas de terminal relié), "
