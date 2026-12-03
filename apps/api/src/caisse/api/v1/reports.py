@@ -13,6 +13,7 @@ from caisse.core.database import get_db
 from caisse.core.deps import DbSession, Responsable, get_current_user
 from caisse.core.errors import CaisseException
 from caisse.core.idempotency import OptionalIdempotencyKey
+from caisse.domain.server_sales_rules import SalesPeriod
 from caisse.models.user import User
 from caisse.schemas.reports import (
     DailyReportEmailOut,
@@ -20,6 +21,7 @@ from caisse.schemas.reports import (
     DashboardOut,
     ProteinYieldReportOut,
     SalesReportOut,
+    ServerSalesPeriodOut,
     StockReportOut,
 )
 from caisse.services import daily_report_mail_service, reporting_service, stock_service
@@ -61,6 +63,28 @@ def get_dashboard_overview(
     """Synthèse d'exploitation complète : ventes, couverts, tables, encaissements,
     top produits, heures, caissiers, sessions, alertes de stock et FNE."""
     return reporting_service.dashboard(db, business_date or stock_service.business_day(db))
+
+
+@router.get(
+    "/server-sales",
+    response_model=ServerSalesPeriodOut,
+    summary="Ventes par serveur sur un jour, une semaine ou un mois",
+)
+def server_sales_endpoint(
+    _: Responsable,
+    db: DbSession,
+    period: Annotated[
+        SalesPeriod, Query(description="DAY, WEEK (lundi → dimanche) ou MONTH (mois calendaire)")
+    ] = "DAY",
+    business_date: Annotated[
+        date | None,
+        Query(description="Journée de référence ; défaut : journée en cours"),
+    ] = None,
+) -> ServerSalesPeriodOut:
+    """Additions réglées rangées par serveur de la note ; les commandes sans serveur forment
+    la ligne « Caisse », la somme vaut le chiffre d'affaires de la période."""
+    day = business_date or stock_service.business_day(db)
+    return reporting_service.server_sales_report(db, day, period)
 
 
 @router.get("/sales", response_model=SalesReportOut, summary="Tableau des ventes et marges")

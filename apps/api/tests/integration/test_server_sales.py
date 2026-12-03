@@ -5,7 +5,7 @@
 - seules les additions réglées comptent, et la somme retombe sur le chiffre d'affaires.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
@@ -117,3 +117,51 @@ def test_sales_by_waiter_add_up_to_revenue(client: TestClient, service: dict[str
     lines = kpis["sales_by_server"]
     assert [(x["server_name"], x["orders_count"], x["total_sales_ttc_xof"], x["average_basket_xof"]) for x in lines] == expected
     assert sum(x["total_sales_ttc_xof"] for x in lines) == kpis["total_sales_ttc_xof"]
+
+
+def test_sales_by_waiter_over_a_week_or_a_month(client: TestClient, service: dict[str, Any]) -> None:
+    caisse = service["caisse"]
+    koffi_note = _note(client, service["koffi"], table_id="tbl-01")
+    _send(client, service["koffi"], koffi_note, "envoi-k1", service["foufou"], service["bissap"])
+    takeaway = _note(client, caisse, service_mode="EMPORTER")
+    _send(client, caisse, takeaway, "envoi-c1", service["foufou"])
+    _pay(client, caisse, koffi_note, 4000)
+    _pay(client, caisse, takeaway, 3500)
+
+    manager = _bearer(client, {"pin": "654321"}, CAISSE)
+    today = date.today()
+    monday = today - timedelta(days=today.weekday())
+    expected = [("Koffi", 1, 4000), ("Caisse", 1, 3500)]
+
+    for period, start, end in [
+        ("DAY", today, today),
+        ("WEEK", monday, monday + timedelta(days=6)),
+        ("MONTH", today.replace(day=1), None),
+    ]:
+        res = client.get(
+            "/api/v1/reports/server-sales",
+            headers=manager,
+            params={"period": period, "business_date": today.isoformat()},
+        )
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert body["period"] == period
+        assert body["date_from"] == start.isoformat()
+        if end is not None:
+            assert body["date_to"] == end.isoformat()
+        assert [(x["server_name"], x["orders_count"], x["total_sales_ttc_xof"]) for x in body["lines"]] == expected
+        assert body["total_sales_ttc_xof"] == 7500
+
+    # la semaine suivante ne contient pas ces ventes
+    next_week = client.get(
+        "/api/v1/reports/server-sales",
+        headers=manager,
+        params={"period": "WEEK", "business_date": (monday + timedelta(days=7)).isoformat()},
+    ).json()
+    assert next_week["lines"] == [] and next_week["total_sales_ttc_xof"] == 0
+
+    # réservé au responsable et à l'administrateur
+    refused = client.get("/api/v1/reports/server-sales", headers=service["koffi"], params={"period": "MONTH"})
+    assert refused.status_code == 403
+    invalid = client.get("/api/v1/reports/server-sales", headers=manager, params={"period": "YEAR"})
+    assert invalid.status_code == 422

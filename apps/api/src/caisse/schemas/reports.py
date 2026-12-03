@@ -8,6 +8,7 @@ from caisse.domain.enums import (
     StockArticleCategory,
     StockOutMode,
 )
+from caisse.domain.server_sales_rules import SalesPeriod
 from caisse.schemas.common import BaseSchema as Schema
 from caisse.schemas.orders import ServiceModeName
 
@@ -258,6 +259,16 @@ class DashboardSession(Schema):
 class DashboardFne(Schema):
     certified: int = Field(description="Commandes de la journée avec une FNE certifiée")
     pending: int = Field(description="Documents FNE de la journée encore en attente")
+
+
+class ServerSalesPeriodOut(Schema):
+    """Ventes par serveur d'un jour, d'une semaine (lundi → dimanche) ou d'un mois."""
+
+    period: SalesPeriod = Field(..., description="DAY, WEEK (lundi → dimanche) ou MONTH")
+    date_from: date = Field(..., description="Première journée comptable incluse")
+    date_to: date = Field(..., description="Dernière journée comptable incluse")
+    total_sales_ttc_xof: int = Field(..., description="Chiffre d'affaires TTC de la période")
+    lines: list["ServerSales"]
 
 
 class ServerSales(Schema):

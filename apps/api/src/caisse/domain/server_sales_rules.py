@@ -8,8 +8,25 @@ chiffre d'affaires du jour. Une note réglée à 0 F n'est pas une vente : elle 
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import date, timedelta
+from typing import Literal
 
 CASH_DESK_LABEL = "Caisse"
+
+SalesPeriod = Literal["DAY", "WEEK", "MONTH"]
+
+
+def period_bounds(day: date, period: SalesPeriod) -> tuple[date, date]:
+    """Journées comptables couvertes, bornes incluses : le jour, la semaine du lundi au
+    dimanche qui le contient, ou son mois calendaire."""
+    if period == "WEEK":
+        start = day - timedelta(days=day.weekday())
+        return start, start + timedelta(days=6)
+    if period == "MONTH":
+        start = day.replace(day=1)
+        next_month = (start + timedelta(days=32)).replace(day=1)
+        return start, next_month - timedelta(days=1)
+    return day, day
 
 
 @dataclass(frozen=True)

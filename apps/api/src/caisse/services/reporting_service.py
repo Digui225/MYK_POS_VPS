@@ -57,6 +57,7 @@ from caisse.schemas.reports import (
     SalesReportOut,
     SalesTotals,
     ServerSales,
+    ServerSalesPeriodOut,
     ServiceModeSales,
     StockReportArticle,
     StockReportOut,
@@ -411,6 +412,22 @@ def _server_sales(sales: list[tuple[str | None, str | None, int]]) -> list[Serve
         )
         for line in server_sales_rules.sales_by_server(sales)
     ]
+
+
+def server_sales_report(
+    db: Session, day: date, period: server_sales_rules.SalesPeriod
+) -> ServerSalesPeriodOut:
+    """Ventes par serveur sur le jour, la semaine ou le mois de `day` (mêmes règles que
+    l'aperçu du jour : additions réglées, serveur de la note, ligne « Caisse »)."""
+    start, end = server_sales_rules.period_bounds(day, period)
+    lines = _server_sales(reports_repo.paid_by_server(db, start, end))
+    return ServerSalesPeriodOut(
+        period=period,
+        date_from=start,
+        date_to=end,
+        total_sales_ttc_xof=sum(line.total_sales_ttc_xof for line in lines),
+        lines=lines,
+    )
 
 
 def dashboard(db: Session, day: date) -> DashboardOut:

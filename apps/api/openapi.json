@@ -4423,6 +4423,81 @@
         }
       }
     },
+    "/api/v1/reports/server-sales": {
+      "get": {
+        "tags": [
+          "Tableau de Bord & Rapports"
+        ],
+        "summary": "Ventes par serveur sur un jour, une semaine ou un mois",
+        "description": "Additions r\u00e9gl\u00e9es rang\u00e9es par serveur de la note ; les commandes sans serveur forment\nla ligne \u00ab Caisse \u00bb, la somme vaut le chiffre d'affaires de la p\u00e9riode.",
+        "operationId": "server_sales_endpoint_api_v1_reports_server_sales_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "DAY",
+                "WEEK",
+                "MONTH"
+              ],
+              "type": "string",
+              "description": "DAY, WEEK (lundi \u2192 dimanche) ou MONTH (mois calendaire)",
+              "default": "DAY",
+              "title": "Period"
+            },
+            "description": "DAY, WEEK (lundi \u2192 dimanche) ou MONTH (mois calendaire)"
+          },
+          {
+            "name": "business_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Journ\u00e9e de r\u00e9f\u00e9rence ; d\u00e9faut : journ\u00e9e en cours",
+              "title": "Business Date"
+            },
+            "description": "Journ\u00e9e de r\u00e9f\u00e9rence ; d\u00e9faut : journ\u00e9e en cours"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerSalesPeriodOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/reports/sales": {
       "get": {
         "tags": [
@@ -17552,6 +17627,54 @@
         ],
         "title": "ServerSales",
         "description": "Ventes r\u00e9gl\u00e9es du jour d'un serveur (ou de la caisse pour les commandes sans serveur)."
+      },
+      "ServerSalesPeriodOut": {
+        "properties": {
+          "period": {
+            "type": "string",
+            "enum": [
+              "DAY",
+              "WEEK",
+              "MONTH"
+            ],
+            "title": "Period",
+            "description": "DAY, WEEK (lundi \u2192 dimanche) ou MONTH"
+          },
+          "date_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Date From",
+            "description": "Premi\u00e8re journ\u00e9e comptable incluse"
+          },
+          "date_to": {
+            "type": "string",
+            "format": "date",
+            "title": "Date To",
+            "description": "Derni\u00e8re journ\u00e9e comptable incluse"
+          },
+          "total_sales_ttc_xof": {
+            "type": "integer",
+            "title": "Total Sales Ttc Xof",
+            "description": "Chiffre d'affaires TTC de la p\u00e9riode"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ServerSales"
+            },
+            "type": "array",
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "period",
+          "date_from",
+          "date_to",
+          "total_sales_ttc_xof",
+          "lines"
+        ],
+        "title": "ServerSalesPeriodOut",
+        "description": "Ventes par serveur d'un jour, d'une semaine (lundi \u2192 dimanche) ou d'un mois."
       },
       "ServiceModeSales": {
         "properties": {
