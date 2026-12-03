@@ -12186,6 +12186,21 @@
             "title": "Pending Documents",
             "description": "FNE de la journ\u00e9e en attente"
           },
+          "global_certified_ttc_xof": {
+            "type": "integer",
+            "title": "Global Certified Ttc Xof",
+            "description": "TTC couvert par les factures globales de cl\u00f4ture certifi\u00e9es",
+            "default": 0
+          },
+          "global_documents": {
+            "items": {
+              "$ref": "#/components/schemas/FneGlobalSummary"
+            },
+            "type": "array",
+            "title": "Global Documents",
+            "description": "Factures globales de cl\u00f4ture de la journ\u00e9e (une par session)",
+            "default": []
+          },
           "by_fiscal_group": {
             "items": {
               "$ref": "#/components/schemas/FiscalGroupLine"
@@ -12217,7 +12232,7 @@
           "type": {
             "type": "string",
             "title": "Type",
-            "description": "FNE (vente) ou REFUND (avoir)"
+            "description": "FNE (vente), REFUND (avoir) ou GLOBAL (facture globale de cl\u00f4ture)"
           },
           "status": {
             "type": "string",
@@ -12482,6 +12497,81 @@
           "order_id"
         ],
         "title": "FneGenerateRequest"
+      },
+      "FneGlobalSummary": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "title": "Document Id",
+            "description": "Document FNE de la facture globale"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "QUEUED, SUBMITTING, CERTIFIED, FAILED\u2026"
+          },
+          "is_uncertain": {
+            "type": "boolean",
+            "title": "Is Uncertain",
+            "description": "Issue inconnue : \u00e0 v\u00e9rifier dans l'espace FNE"
+          },
+          "external_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Number",
+            "description": "Num\u00e9ro DGI une fois certifi\u00e9e"
+          },
+          "total_ttc_xof": {
+            "type": "integer",
+            "title": "Total Ttc Xof",
+            "description": "Montant TTC des ventes incluses"
+          },
+          "orders_count": {
+            "type": "integer",
+            "title": "Orders Count",
+            "description": "Nombre de ventes incluses"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error",
+            "description": "Derni\u00e8re erreur d'envoi"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At",
+            "description": "Cr\u00e9ation, \u00e0 la cl\u00f4ture"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "status",
+          "is_uncertain",
+          "total_ttc_xof",
+          "orders_count"
+        ],
+        "title": "FneGlobalSummary"
       },
       "FneIssueIn": {
         "properties": {

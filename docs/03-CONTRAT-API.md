@@ -441,8 +441,10 @@ Statuts possibles de `fiscal_document.status` : `PENDING`, `SUBMITTING`, `CERTIF
 | POST | `/fne/documents/{id}/retry` | R / A | Rejeu manuel d'un document en échec |
 | GET | `/fne/documents/{id}/duplicate` | C / R / A | Duplicata fiscal |
 | GET | `/fne/pending-count` | C / R / A | Compteur pour la barre d'état |
-| GET | `/fne/daily-summary?business_date=` | R / A | Récapitulatif journalier par groupe fiscal |
+| GET | `/fne/daily-summary?business_date=` | R / A | Récapitulatif journalier par groupe fiscal ; `global_certified_ttc_xof` et `global_documents` donnent la facture globale de clôture |
 | GET | `/fne/daily-summary/{id}/export?format=csv\|json` | R / A | Export CSV/JSON pour application FNE |
+
+**Facture globale de clôture (D23).** À la clôture d'une session (`POST /cash-sessions/{id}/close`), si la FNE est paramétrée (`api` ou `mock`), un document `type = GLOBAL` est créé pour les ventes soldées de la session restées sans FNE individuelle (une FNE refusée compte comme absente ; une FNE en attente ou incertaine est exclue). Une seule facture B2C « client divers », articles identiques regroupés avec leur taux de TVA, moyen de paiement du plus gros montant. Elle part en file (`QUEUED`) et le worker l'envoie : la clôture n'attend pas la DGI et n'échoue jamais à cause d'elle (donnée manquante → `FAILED`, relançable par `POST /fne/documents/{id}/retry`). Une vente incluse refuse ensuite toute FNE individuelle : `409 FNE_ORDER_IN_GLOBAL` (émission) ou `409 FNE_DOCUMENT_STATE` avec `reason = in_global` (relance d'une ancienne FNE refusée). Pas d'avoir sur une facture globale.
 
 ```http
 GET /api/v1/fne/daily-summary/summary_uuid/export?format=csv

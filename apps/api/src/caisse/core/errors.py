@@ -101,6 +101,17 @@ class FneOrderNotPaidError(CaisseException):
         )
 
 
+class FneOrderInGlobalError(CaisseException):
+    def __init__(self, detail: str = "Vente déjà incluse dans la facture globale de clôture", meta: dict[str, Any] | None = None):
+        super().__init__(
+            code="FNE_ORDER_IN_GLOBAL",
+            title="Vente déjà certifiée en facture globale",
+            detail=detail,
+            status_code=status.HTTP_409_CONFLICT,
+            meta=meta or {},
+        )
+
+
 class FneNotConfiguredError(CaisseException):
     def __init__(self, detail: str = "Point de vente ou établissement FNE non paramétré", meta: dict[str, Any] | None = None):
         super().__init__(

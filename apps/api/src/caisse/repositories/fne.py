@@ -242,3 +242,100 @@ class FneRepository:
         self.db.add(doc)
         self.db.flush()
         return doc
+
+
+# --- Facture globale de clôture (D23) ---------------------------------------------------
+
+
+def uncertified_paid_orders(db: Session, session_id: str) -> list[Order]:
+    """Commandes soldées de la session sans FNE individuelle (une FNE refusée ne compte pas :
+    la vente reste à certifier ; une FNE en attente ou incertaine compte, pour ne jamais
+    certifier deux fois la même vente)."""
+    covered = select(FneDocument.order_id).where(
+        FneDocument.type == FneDocumentType.FNE,
+        FneDocument.status != FneStatus.FAILED,
+        FneDocument.order_id.is_not(None),
+    )
+    return list(
+        db.scalars(
+            select(Order)
+            .where(
+                Order.cash_session_id == str(session_id),
+                Order.status == OrderStatus.PAID,
+                Order.id.not_in(covered),
+            )
+            .order_by(Order.opened_at, Order.id)
+        )
+    )
+
+
+def globals_for_session(db: Session, session_id: str | None) -> list[FneDocument]:
+    if not session_id:
+        return []
+    return list(
+        db.scalars(
+            select(FneDocument)
+            .where(
+                FneDocument.cash_session_id == str(session_id),
+                FneDocument.type == FneDocumentType.GLOBAL,
+            )
+            .order_by(FneDocument.created_at)
+        )
+    )
+
+
+def global_covering(db: Session, order_id: str, session_id: str | None) -> FneDocument | None:
+    """Facture globale de clôture qui inclut cette commande, s'il y en a une."""
+    for doc in globals_for_session(db, session_id):
+        if str(order_id) in (doc.payload or {}).get("order_ids", []):
+            return doc
+    return None
+
+
+def globals_for_date(db: Session, business_date: date) -> list[FneDocument]:
+    return list(
+        db.scalars(
+            select(FneDocument)
+            .join(CashSession, CashSession.id == FneDocument.cash_session_id)
+            .where(
+                FneDocument.type == FneDocumentType.GLOBAL,
+                CashSession.business_date == business_date,
+            )
+            .order_by(FneDocument.created_at)
+        )
+    )
+
+
+def orders_with_items(db: Session, order_ids: list[str]) -> list[tuple[Order, list[OrderItem]]]:
+    if not order_ids:
+        return []
+    orders = list(
+        db.scalars(select(Order).where(Order.id.in_(order_ids)).order_by(Order.opened_at, Order.id))
+    )
+    items = db.scalars(
+        select(OrderItem)
+        .where(OrderItem.order_id.in_(order_ids), OrderItem.removed_at.is_(None))
+        .order_by(OrderItem.created_at, OrderItem.id)
+    )
+    by_order: dict[str, list[OrderItem]] = {}
+    for item in items:
+        by_order.setdefault(str(item.order_id), []).append(item)
+    return [(order, by_order.get(str(order.id), [])) for order in orders]
+
+
+def captured_payments_of(db: Session, order_ids: list[str]) -> list[tuple[PaymentMethod, int]]:
+    if not order_ids:
+        return []
+    rows = db.execute(
+        select(Payment.method, Payment.amount_xof)
+        .where(Payment.order_id.in_(order_ids), Payment.status == "CAPTURED")
+        .order_by(Payment.created_at)
+    )
+    res = []
+    for method_str, amount in rows:
+        try:
+            method = PaymentMethod(method_str)
+        except ValueError:
+            method = PaymentMethod.CASH
+        res.append((method, int(amount)))
+    return res

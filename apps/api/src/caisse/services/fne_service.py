@@ -19,6 +19,7 @@ from caisse.core.errors import (
     FneDocumentStateError,
     FneInvalidDataError,
     FneNotConfiguredError,
+    FneOrderInGlobalError,
     FneOrderNotPaidError,
     FneRefundExceedsError,
 )
@@ -32,6 +33,7 @@ from caisse.domain.fne import (
     FneResult,
     FneUnavailableError,
 )
+from caisse.models.cash_session import CashSession
 from caisse.models.catalog import Product
 from caisse.models.customer import Customer
 from caisse.models.fne import FneDocument
@@ -42,7 +44,12 @@ from caisse.repositories import orders as orders_repo
 from caisse.repositories import settings as settings_repo
 from caisse.schemas.common import ApiWarning
 from caisse.schemas.customer import CustomerOut
-from caisse.schemas.fne import FiscalGroupLine, FneDailySummaryOut, FneDocumentOut
+from caisse.schemas.fne import (
+    FiscalGroupLine,
+    FneDailySummaryOut,
+    FneDocumentOut,
+    FneGlobalSummary,
+)
 from caisse.services import audit_service
 
 logger = logging.getLogger(__name__)
@@ -88,7 +95,7 @@ def _out(doc: FneDocument, numbers: dict[str, str]) -> FneDocumentOut:
         is_uncertain=bool(doc.is_uncertain),
         template=doc.template,
         order_id=str(doc.order_id) if doc.order_id else None,
-        internal_reference=numbers.get(str(doc.order_id)) if doc.order_id else None,
+        internal_reference=_internal_reference(doc, numbers),
         customer_id=str(doc.customer_id) if doc.customer_id else None,
         customer=customer_out,
         customer_name=customer_name,
@@ -103,6 +110,15 @@ def _out(doc: FneDocument, numbers: dict[str, str]) -> FneDocumentOut:
         next_retry_at=doc.next_retry_at,
         created_at=doc.created_at,
     )
+
+
+def _internal_reference(doc: FneDocument, numbers: dict[str, str]) -> str | None:
+    if doc.order_id:
+        return numbers.get(str(doc.order_id))
+    if doc.type == FneDocumentType.GLOBAL:
+        count = len((doc.payload or {}).get("order_ids", []))
+        return f"Globale clôture · {count} vente{'s' if count > 1 else ''}"
+    return None
 
 
 def get_document(db: Session, document_id: str) -> FneDocument:
@@ -190,17 +206,39 @@ def warnings_for(db: Session, doc: FneDocument) -> list[ApiWarning]:
 def daily_summary(db: Session, business_date: date) -> FneDailySummaryOut:
     paid_count, gross = fne_repo.paid_orders_totals(db, business_date)
     certified_count, certified_ttc = fne_repo.certified_orders_totals(db, business_date)
+    globals_ = [_global_summary(doc) for doc in fne_repo.globals_for_date(db, business_date)]
+    global_pending = sum(
+        1 for g in globals_ if g.status in fne_repo.PENDING_STATUSES or g.is_uncertain
+    )
     return FneDailySummaryOut(
         business_date=business_date,
         paid_orders=paid_count,
         gross_ttc_xof=gross,
         certified_orders=certified_count,
         certified_ttc_xof=certified_ttc,
-        pending_documents=fne_repo.pending_for_date(db, business_date),
+        pending_documents=fne_repo.pending_for_date(db, business_date) + global_pending,
+        global_certified_ttc_xof=sum(
+            g.total_ttc_xof for g in globals_ if g.status == FneStatus.CERTIFIED
+        ),
+        global_documents=globals_,
         by_fiscal_group=[
             FiscalGroupLine(group=group, quantity=qty, amount_xof=amount)
             for group, qty, amount in fne_repo.fiscal_group_totals(db, business_date)
         ],
+    )
+
+
+def _global_summary(doc: FneDocument) -> FneGlobalSummary:
+    payload = doc.payload or {}
+    return FneGlobalSummary(
+        document_id=str(doc.id),
+        status=str(doc.status),
+        is_uncertain=bool(doc.is_uncertain),
+        external_number=doc.external_number,
+        total_ttc_xof=int(payload.get("total_ttc_xof") or 0),
+        orders_count=len(payload.get("order_ids", [])),
+        last_error=doc.last_error,
+        created_at=doc.created_at,
     )
 
 
@@ -234,6 +272,7 @@ def issue_for_order(
     if existing is not None and existing.status != FneStatus.FAILED:
         db.rollback()
         return existing, False
+    _ensure_not_in_global(db, order)
     if order.status != OrderStatus.PAID:
         raise FneOrderNotPaidError(
             detail=f"La commande {order.order_number} doit être soldée avant émission FNE",
@@ -281,6 +320,113 @@ def issue_for_order(
     db.commit()
     _submit(db, doc, provider, user_id=user.id, ctx=ctx)
     return doc, True
+
+
+def _ensure_not_in_global(db: Session, order: Order) -> None:
+    covering = fne_repo.global_covering(db, order.id, order.cash_session_id)
+    if covering is not None:
+        db.rollback()
+        raise FneOrderInGlobalError(
+            detail=(
+                f"La commande {order.order_number} est déjà dans la facture globale de clôture : "
+                "une FNE individuelle la certifierait deux fois."
+            ),
+            meta={"order_id": str(order.id), "global_document_id": str(covering.id)},
+        )
+
+
+# --- Facture globale de clôture (D23) ---------------------------------------------------
+
+
+def issue_global_for_session(
+    db: Session,
+    session: CashSession,
+    *,
+    user_id: str,
+    provider: FneProvider | None,
+    ctx: Any = None,
+) -> FneDocument | None:
+    """À la clôture : une seule FNE B2C pour les ventes soldées de la session restées sans FNE
+    (CA − FNE individuelles). Le document part en file (`QUEUED`) et le worker l'envoie : la
+    clôture n'attend jamais la DGI. Ne valide pas la transaction (la clôture s'en charge).
+
+    Rien n'est créé sans FNE paramétrée (mode manuel), sans vente restante, ou si la session a
+    déjà sa facture globale."""
+    if provider is None or fne_repo.globals_for_session(db, session.id):
+        return None
+    orders = fne_repo.uncertified_paid_orders(db, session.id)
+    if not orders:
+        return None
+    order_ids = [str(o.id) for o in orders]
+    doc = FneDocument(
+        type=FneDocumentType.GLOBAL,
+        cash_session_id=session.id,
+        template=fne.FneTemplate.B2C.value,
+        status=FneStatus.QUEUED,
+        next_retry_at=utcnow(),
+        payload={"order_ids": order_ids, "total_ttc_xof": sum(o.total_ttc_xof for o in orders)},
+        created_by_user_id=user_id,
+    )
+    user = db.get(User, str(user_id))
+    try:
+        assert user is not None
+        doc.payload = _global_payload(db, order_ids, user)
+    except CaisseException as exc:
+        # visible et relançable depuis la liste des FNE, sans bloquer la clôture
+        doc.status = FneStatus.FAILED
+        doc.next_retry_at = None
+        doc.last_error = f"{exc.code}: {exc.detail}"[:1000]
+    db.add(doc)
+    db.flush()
+    audit_service.log(
+        db,
+        "fne.global",
+        ctx=ctx,
+        user_id=str(user_id),
+        entity="fne_document",
+        entity_id=str(doc.id),
+        after={
+            "cash_session_id": str(session.id),
+            "orders": len(order_ids),
+            "total_ttc_xof": doc.payload.get("total_ttc_xof"),
+            "status": doc.status,
+        },
+    )
+    return doc
+
+
+def _global_payload(db: Session, order_ids: list[str], user: User) -> dict[str, Any]:
+    rows = fne_repo.orders_with_items(db, order_ids)
+    lines = [
+        fne.FneLine(
+            description=item.product_name_snapshot,
+            quantity=item.quantity,
+            unit_price_ttc_xof=item.unit_price_xof,
+            vat_rate=Decimal(str(item.vat_rate)),
+            reference=_sku(db, item.product_id),
+            measurement_unit=MEASUREMENT_UNIT,
+        )
+        for _, items in rows
+        for item in items
+    ]
+    captured = fne_repo.captured_payments_of(db, order_ids)
+    method = fne.dominant_payment_method(captured) if captured else PaymentMethod.CASH
+    try:
+        request = fne.build_sale_request(
+            lines=fne.aggregate_lines(lines),
+            client=_client(db, None, user),
+            template=fne.FneTemplate.B2C,
+            payment_method=fne.payment_method_code(method),
+            issuer=_issuer(db),
+        )
+    except fne.FneMappingError as exc:
+        raise FneInvalidDataError(exc.code, exc.detail, meta={"order_ids": order_ids}) from None
+    return {
+        "request": fne.json_safe(request),
+        "payment_method": method.value,
+        "order_ids": [str(order.id) for order, _ in rows],
+        "total_ttc_xof": sum(order.total_ttc_xof for order, _ in rows),
+    }
 
 
 def resolve_template_for_customer(
@@ -553,6 +699,14 @@ def retry(
         _state_error(doc, "uncertain")
     if doc.status not in (FneStatus.QUEUED, FneStatus.FAILED, FneStatus.PENDING):
         _state_error(doc, "not_retryable")
+    if doc.type == FneDocumentType.FNE and doc.order_id:
+        order = orders_repo.get(db, doc.order_id)
+        assert order is not None
+        if fne_repo.global_covering(db, order.id, order.cash_session_id) is not None:
+            _state_error(doc, "in_global")
+    if doc.status == FneStatus.FAILED and doc.type == FneDocumentType.GLOBAL:
+        doc.payload = _global_payload(db, list(doc.payload.get("order_ids", [])), user)
+        doc.last_error = None
     if doc.status == FneStatus.FAILED and doc.type == FneDocumentType.FNE and doc.order_id:
         order = orders_repo.get(db, doc.order_id)
         assert order is not None
@@ -755,6 +909,8 @@ def _record_success(doc: FneDocument, result: FneResult) -> None:
     doc.last_error = None
     doc.fne_amount_ttc_xof = result.amount_ttc
     doc.sticker_balance = result.balance_sticker
+    if doc.type == FneDocumentType.GLOBAL:
+        doc.fne_invoice_id = result.invoice_id
     if doc.type == FneDocumentType.FNE:
         doc.fne_invoice_id = result.invoice_id
         order_item_ids: list[str] = doc.payload.get("order_item_ids", [])

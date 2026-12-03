@@ -114,6 +114,35 @@ def dominant_payment_method(payments: Sequence[tuple[PaymentMethod, int]]) -> Pa
     return max(totals, key=lambda m: totals[m])  # max garde le premier à égalité
 
 
+def aggregate_lines(lines: Sequence[FneLine]) -> list[FneLine]:
+    """Regroupe les articles identiques (libellé, prix, TVA, référence, unité) en une ligne :
+    la facture globale de clôture reste lisible et chaque ligne garde son taux de TVA.
+    L'ordre de première apparition est conservé."""
+    merged: dict[tuple[Any, ...], FneLine] = {}
+    for line in lines:
+        key = (
+            line.description,
+            line.unit_price_ttc_xof,
+            Decimal(line.vat_rate).normalize(),
+            line.reference,
+            line.measurement_unit,
+        )
+        previous = merged.get(key)
+        merged[key] = (
+            line
+            if previous is None
+            else FneLine(
+                description=previous.description,
+                quantity=previous.quantity + line.quantity,
+                unit_price_ttc_xof=previous.unit_price_ttc_xof,
+                vat_rate=previous.vat_rate,
+                reference=previous.reference,
+                measurement_unit=previous.measurement_unit,
+            )
+        )
+    return list(merged.values())
+
+
 def build_sale_request(
     *,
     lines: Sequence[FneLine],

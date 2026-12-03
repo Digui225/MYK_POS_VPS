@@ -111,6 +111,8 @@ class FneDocumentType(StrEnum):
     REFUND = "REFUND"
     RNE = "RNE"
     DAILY_SUMMARY = "DAILY_SUMMARY"
+    # facture globale de clôture : les ventes de la session restées sans FNE (D23)
+    GLOBAL = "GLOBAL"
 
 
 class FneStatus(StrEnum):
