@@ -62,7 +62,7 @@ class FneResolveIn(BaseSchema):
 
 class FneDocumentOut(BaseSchema):
     id: str = Field(description="Identifiant du document")
-    type: str = Field(description="FNE (vente), REFUND (avoir) ou GLOBAL (facture globale de clôture)")
+    type: str = Field(description="FNE (vente), REFUND (avoir) ou GLOBAL (facture globale de clôture, retirée)")
     status: str = Field(
         description="PENDING, SUBMITTING, CERTIFIED, QUEUED, FAILED ou MANUAL"
     )
@@ -116,17 +116,6 @@ class FiscalGroupLine(BaseSchema):
     amount_xof: int = Field(description="Montant TTC, en XOF")
 
 
-class FneGlobalSummary(BaseSchema):
-    document_id: str = Field(description="Document FNE de la facture globale")
-    status: str = Field(description="QUEUED, SUBMITTING, CERTIFIED, FAILED…")
-    is_uncertain: bool = Field(description="Issue inconnue : à vérifier dans l'espace FNE")
-    external_number: str | None = Field(default=None, description="Numéro DGI une fois certifiée")
-    total_ttc_xof: int = Field(description="Montant TTC des ventes incluses")
-    orders_count: int = Field(description="Nombre de ventes incluses")
-    last_error: str | None = Field(default=None, description="Dernière erreur d'envoi")
-    created_at: datetime | None = Field(default=None, description="Création, à la clôture")
-
-
 class FneDailySummaryOut(BaseSchema):
     business_date: date = Field(description="Journée comptable")
     paid_orders: int = Field(description="Commandes soldées")
@@ -134,12 +123,6 @@ class FneDailySummaryOut(BaseSchema):
     certified_orders: int = Field(description="Commandes couvertes par une FNE certifiée")
     certified_ttc_xof: int = Field(description="TTC des commandes couvertes par une FNE")
     pending_documents: int = Field(description="FNE de la journée en attente")
-    global_certified_ttc_xof: int = Field(
-        default=0, description="TTC couvert par les factures globales de clôture certifiées"
-    )
-    global_documents: list["FneGlobalSummary"] = Field(
-        default=[], description="Factures globales de clôture de la journée (une par session)"
-    )
     by_fiscal_group: list[FiscalGroupLine] = Field(default=[], description="Ventes par groupe fiscal")
 
 

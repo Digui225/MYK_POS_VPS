@@ -17,9 +17,10 @@ from caisse.schemas.production import (
     MarketPurchaseReceive,
     OpeningStockCorrection,
     OpeningStockCorrectionOut,
+    WeeklyDrinksMatrixOut,
     WeeklyMatrixReportOut,
 )
-from caisse.services import production_service
+from caisse.services import drinks_matrix, production_service
 
 router = APIRouter(prefix="/production", tags=["Achats Marché & Production Cuisine"])
 
@@ -233,4 +234,20 @@ def get_weekly_matrix_endpoint(
     """Retourne la matrice complète pour le patron et le responsable :
     Achats de la semaine | ventilation journalière Lundi-Vendredi (Sorti, Prévu, Vendu caisse, Écart, Valeur) | Totaux."""
     return production_service.get_weekly_matrix(db, date_from, date_to)
+
+
+@router.get(
+    "/weekly-drinks-matrix",
+    response_model=WeeklyDrinksMatrixOut,
+    summary="Matrice hebdomadaire des boissons (eau, jus, sucreries, canettes)",
+)
+def get_weekly_drinks_matrix_endpoint(
+    responsible_user: Responsable,
+    db: DbSession,
+    date_from: Annotated[date, Query(description="Date début de semaine (ex: Lundi)")],
+    date_to: Annotated[date, Query(description="Date fin de semaine (ex: Vendredi)")],
+) -> WeeklyDrinksMatrixOut:
+    """Suivi à l'unité de chaque boisson, jour par jour : Veille, Achats, Vendu caisse, Pertes,
+    Restant, lu dans le journal du stock comme la matrice des protéines. Totaux : CA, coût, marge."""
+    return drinks_matrix.get_weekly_drinks_matrix(db, date_from, date_to)
 

@@ -311,3 +311,53 @@ class MarketProteinAnalysisOut(BaseSchema):
     total_recommended_proteins_cost_xof: int
     total_potential_savings_xof: int
 
+
+
+# Matrice hebdomadaire des boissons (eau, jus, sucreries, canettes) : vendues à l'unité
+
+
+class DrinkDayData(BaseSchema):
+    business_date: date
+    day_name: str
+    opening_quantity: float = Field(description="Restant de la veille")
+    purchased_quantity: float = Field(description="Achats du jour")
+    sold_units: int = Field(description="Unités vendues à la caisse (commandes soldées)")
+    stock_sold_quantity: float = Field(description="Sorties du stock par les ventes")
+    loss_quantity: float = Field(description="Pertes (casse, périmé…)")
+    inventory_variance_quantity: float = Field(description="Écart d'inventaire signé")
+    correction_quantity: float = Field(description="Corrections signées")
+    closing_quantity: float = Field(description="Restant en fin de journée")
+    revenue_xof: int = Field(description="CA des boissons vendues ce jour")
+
+
+class DrinkRow(BaseSchema):
+    article_id: str
+    article_name: str
+    unit: str
+    selling_price_xof: int = Field(description="Prix de vente à la carte")
+    avg_cost_xof: int = Field(description="Coût moyen d'achat (CMP)")
+    opening_stock_qty: float
+    weekly_purchased_qty: float
+    weekly_purchased_cost_xof: int
+    total_sold_units: int
+    total_stock_sold_qty: float
+    total_loss_qty: float
+    total_inventory_variance_qty: float
+    total_correction_qty: float
+    closing_stock_qty: float
+    current_stock_qty: float
+    revenue_xof: int
+    consumed_cost_xof: int
+    gross_margin_xof: int
+    days: list[DrinkDayData]
+
+
+class WeeklyDrinksMatrixOut(BaseSchema):
+    date_from: date
+    date_to: date
+    total_sold_units: int
+    total_revenue_xof: int
+    total_purchases_xof: int
+    total_consumed_cost_xof: int
+    total_gross_margin_xof: int
+    rows: list[DrinkRow]

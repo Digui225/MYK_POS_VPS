@@ -6142,6 +6142,69 @@
         }
       }
     },
+    "/api/v1/production/weekly-drinks-matrix": {
+      "get": {
+        "tags": [
+          "Achats March\u00e9 & Production Cuisine"
+        ],
+        "summary": "Matrice hebdomadaire des boissons (eau, jus, sucreries, canettes)",
+        "description": "Suivi \u00e0 l'unit\u00e9 de chaque boisson, jour par jour : Veille, Achats, Vendu caisse, Pertes,\nRestant, lu dans le journal du stock comme la matrice des prot\u00e9ines. Totaux : CA, co\u00fbt, marge.",
+        "operationId": "get_weekly_drinks_matrix_endpoint_api_v1_production_weekly_drinks_matrix_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "date_from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Date d\u00e9but de semaine (ex: Lundi)",
+              "title": "Date From"
+            },
+            "description": "Date d\u00e9but de semaine (ex: Lundi)"
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Date fin de semaine (ex: Vendredi)",
+              "title": "Date To"
+            },
+            "description": "Date fin de semaine (ex: Vendredi)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeeklyDrinksMatrixOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/purchases/market/budget-status": {
       "get": {
         "tags": [
@@ -12049,6 +12112,187 @@
         ],
         "title": "DashboardSession"
       },
+      "DrinkDayData": {
+        "properties": {
+          "business_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Business Date"
+          },
+          "day_name": {
+            "type": "string",
+            "title": "Day Name"
+          },
+          "opening_quantity": {
+            "type": "number",
+            "title": "Opening Quantity",
+            "description": "Restant de la veille"
+          },
+          "purchased_quantity": {
+            "type": "number",
+            "title": "Purchased Quantity",
+            "description": "Achats du jour"
+          },
+          "sold_units": {
+            "type": "integer",
+            "title": "Sold Units",
+            "description": "Unit\u00e9s vendues \u00e0 la caisse (commandes sold\u00e9es)"
+          },
+          "stock_sold_quantity": {
+            "type": "number",
+            "title": "Stock Sold Quantity",
+            "description": "Sorties du stock par les ventes"
+          },
+          "loss_quantity": {
+            "type": "number",
+            "title": "Loss Quantity",
+            "description": "Pertes (casse, p\u00e9rim\u00e9\u2026)"
+          },
+          "inventory_variance_quantity": {
+            "type": "number",
+            "title": "Inventory Variance Quantity",
+            "description": "\u00c9cart d'inventaire sign\u00e9"
+          },
+          "correction_quantity": {
+            "type": "number",
+            "title": "Correction Quantity",
+            "description": "Corrections sign\u00e9es"
+          },
+          "closing_quantity": {
+            "type": "number",
+            "title": "Closing Quantity",
+            "description": "Restant en fin de journ\u00e9e"
+          },
+          "revenue_xof": {
+            "type": "integer",
+            "title": "Revenue Xof",
+            "description": "CA des boissons vendues ce jour"
+          }
+        },
+        "type": "object",
+        "required": [
+          "business_date",
+          "day_name",
+          "opening_quantity",
+          "purchased_quantity",
+          "sold_units",
+          "stock_sold_quantity",
+          "loss_quantity",
+          "inventory_variance_quantity",
+          "correction_quantity",
+          "closing_quantity",
+          "revenue_xof"
+        ],
+        "title": "DrinkDayData"
+      },
+      "DrinkRow": {
+        "properties": {
+          "article_id": {
+            "type": "string",
+            "title": "Article Id"
+          },
+          "article_name": {
+            "type": "string",
+            "title": "Article Name"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "selling_price_xof": {
+            "type": "integer",
+            "title": "Selling Price Xof",
+            "description": "Prix de vente \u00e0 la carte"
+          },
+          "avg_cost_xof": {
+            "type": "integer",
+            "title": "Avg Cost Xof",
+            "description": "Co\u00fbt moyen d'achat (CMP)"
+          },
+          "opening_stock_qty": {
+            "type": "number",
+            "title": "Opening Stock Qty"
+          },
+          "weekly_purchased_qty": {
+            "type": "number",
+            "title": "Weekly Purchased Qty"
+          },
+          "weekly_purchased_cost_xof": {
+            "type": "integer",
+            "title": "Weekly Purchased Cost Xof"
+          },
+          "total_sold_units": {
+            "type": "integer",
+            "title": "Total Sold Units"
+          },
+          "total_stock_sold_qty": {
+            "type": "number",
+            "title": "Total Stock Sold Qty"
+          },
+          "total_loss_qty": {
+            "type": "number",
+            "title": "Total Loss Qty"
+          },
+          "total_inventory_variance_qty": {
+            "type": "number",
+            "title": "Total Inventory Variance Qty"
+          },
+          "total_correction_qty": {
+            "type": "number",
+            "title": "Total Correction Qty"
+          },
+          "closing_stock_qty": {
+            "type": "number",
+            "title": "Closing Stock Qty"
+          },
+          "current_stock_qty": {
+            "type": "number",
+            "title": "Current Stock Qty"
+          },
+          "revenue_xof": {
+            "type": "integer",
+            "title": "Revenue Xof"
+          },
+          "consumed_cost_xof": {
+            "type": "integer",
+            "title": "Consumed Cost Xof"
+          },
+          "gross_margin_xof": {
+            "type": "integer",
+            "title": "Gross Margin Xof"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/DrinkDayData"
+            },
+            "type": "array",
+            "title": "Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "article_id",
+          "article_name",
+          "unit",
+          "selling_price_xof",
+          "avg_cost_xof",
+          "opening_stock_qty",
+          "weekly_purchased_qty",
+          "weekly_purchased_cost_xof",
+          "total_sold_units",
+          "total_stock_sold_qty",
+          "total_loss_qty",
+          "total_inventory_variance_qty",
+          "total_correction_qty",
+          "closing_stock_qty",
+          "current_stock_qty",
+          "revenue_xof",
+          "consumed_cost_xof",
+          "gross_margin_xof",
+          "days"
+        ],
+        "title": "DrinkRow"
+      },
       "EstablishmentSettingsResponse": {
         "properties": {
           "restaurant_name": {
@@ -12186,21 +12430,6 @@
             "title": "Pending Documents",
             "description": "FNE de la journ\u00e9e en attente"
           },
-          "global_certified_ttc_xof": {
-            "type": "integer",
-            "title": "Global Certified Ttc Xof",
-            "description": "TTC couvert par les factures globales de cl\u00f4ture certifi\u00e9es",
-            "default": 0
-          },
-          "global_documents": {
-            "items": {
-              "$ref": "#/components/schemas/FneGlobalSummary"
-            },
-            "type": "array",
-            "title": "Global Documents",
-            "description": "Factures globales de cl\u00f4ture de la journ\u00e9e (une par session)",
-            "default": []
-          },
           "by_fiscal_group": {
             "items": {
               "$ref": "#/components/schemas/FiscalGroupLine"
@@ -12232,7 +12461,7 @@
           "type": {
             "type": "string",
             "title": "Type",
-            "description": "FNE (vente), REFUND (avoir) ou GLOBAL (facture globale de cl\u00f4ture)"
+            "description": "FNE (vente), REFUND (avoir) ou GLOBAL (facture globale de cl\u00f4ture, retir\u00e9e)"
           },
           "status": {
             "type": "string",
@@ -12497,81 +12726,6 @@
           "order_id"
         ],
         "title": "FneGenerateRequest"
-      },
-      "FneGlobalSummary": {
-        "properties": {
-          "document_id": {
-            "type": "string",
-            "title": "Document Id",
-            "description": "Document FNE de la facture globale"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status",
-            "description": "QUEUED, SUBMITTING, CERTIFIED, FAILED\u2026"
-          },
-          "is_uncertain": {
-            "type": "boolean",
-            "title": "Is Uncertain",
-            "description": "Issue inconnue : \u00e0 v\u00e9rifier dans l'espace FNE"
-          },
-          "external_number": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "External Number",
-            "description": "Num\u00e9ro DGI une fois certifi\u00e9e"
-          },
-          "total_ttc_xof": {
-            "type": "integer",
-            "title": "Total Ttc Xof",
-            "description": "Montant TTC des ventes incluses"
-          },
-          "orders_count": {
-            "type": "integer",
-            "title": "Orders Count",
-            "description": "Nombre de ventes incluses"
-          },
-          "last_error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Error",
-            "description": "Derni\u00e8re erreur d'envoi"
-          },
-          "created_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created At",
-            "description": "Cr\u00e9ation, \u00e0 la cl\u00f4ture"
-          }
-        },
-        "type": "object",
-        "required": [
-          "document_id",
-          "status",
-          "is_uncertain",
-          "total_ttc_xof",
-          "orders_count"
-        ],
-        "title": "FneGlobalSummary"
       },
       "FneIssueIn": {
         "properties": {
@@ -20038,6 +20192,59 @@
           "financial_impact_xof"
         ],
         "title": "WeeklyDayData"
+      },
+      "WeeklyDrinksMatrixOut": {
+        "properties": {
+          "date_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Date From"
+          },
+          "date_to": {
+            "type": "string",
+            "format": "date",
+            "title": "Date To"
+          },
+          "total_sold_units": {
+            "type": "integer",
+            "title": "Total Sold Units"
+          },
+          "total_revenue_xof": {
+            "type": "integer",
+            "title": "Total Revenue Xof"
+          },
+          "total_purchases_xof": {
+            "type": "integer",
+            "title": "Total Purchases Xof"
+          },
+          "total_consumed_cost_xof": {
+            "type": "integer",
+            "title": "Total Consumed Cost Xof"
+          },
+          "total_gross_margin_xof": {
+            "type": "integer",
+            "title": "Total Gross Margin Xof"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/DrinkRow"
+            },
+            "type": "array",
+            "title": "Rows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date_from",
+          "date_to",
+          "total_sold_units",
+          "total_revenue_xof",
+          "total_purchases_xof",
+          "total_consumed_cost_xof",
+          "total_gross_margin_xof",
+          "rows"
+        ],
+        "title": "WeeklyDrinksMatrixOut"
       },
       "WeeklyMatrixReportOut": {
         "properties": {

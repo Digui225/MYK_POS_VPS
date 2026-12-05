@@ -413,19 +413,6 @@ class CashSessionService:
                 exc_info=True,
             )
 
-        # Facture globale (D23) : une FNE pour les ventes restées sans FNE, envoyée par le
-        # worker. Un échec ici ne bloque jamais la clôture.
-        try:
-            from caisse.core.deps import get_fne_provider
-            from caisse.services import fne_service
-
-            with self.db.begin_nested():
-                fne_service.issue_global_for_session(
-                    self.db, session, user_id=user_id, provider=get_fne_provider()
-                )
-        except Exception as e:
-            logger.error("Facture globale de clôture non créée : %s", e, exc_info=True)
-
         # Rapport de ventes de la journée par mail, envoyé par l'outbox après la clôture
         try:
             from caisse.services import daily_report_mail_service

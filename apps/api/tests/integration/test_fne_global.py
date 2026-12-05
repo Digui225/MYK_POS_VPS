@@ -1,17 +1,14 @@
-"""Facture globale de clôture (D23) : à la fermeture de la caisse, une seule FNE pour les ventes
-restées sans FNE individuelle (CA − FNE déjà certifiées), jamais deux fois la même vente."""
+"""Facture globale de clôture (D23), retirée le 4 déc. 2026 : la clôture n'en émet plus.
+Une facture globale déjà émise reste lisible, ne repart pas et bloque toujours une FNE
+individuelle sur les ventes qu'elle couvre (jamais deux fois la même vente)."""
 
 from datetime import UTC, datetime
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from caisse.core.errors import FneNotConfiguredError
 from caisse.domain.enums import FneDocumentType, FneStatus
-from caisse.infrastructure.fne import MockFneProvider
 from caisse.models.fne import FneDocument
-from caisse.services import fne_service
 
 PRICE_POULET = 7000
 PRICE_JUS = 1500
@@ -80,40 +77,38 @@ def _globals(db: Session) -> list[FneDocument]:
     return db.query(FneDocument).filter(FneDocument.type == FneDocumentType.GLOBAL).all()
 
 
-def test_closing_certifies_only_what_is_left(client: TestClient, db_session: Session) -> None:
-    day = _day(client, "glob")
-    rest_ttc = (2 * PRICE_POULET + PRICE_JUS) + (PRICE_POULET + 2 * PRICE_JUS)  # 24 000
-    _close(client, day, "glob")
+def _existing_global(db: Session, day: dict, status: FneStatus = FneStatus.CERTIFIED) -> FneDocument:
+    """Facture globale émise avant le retrait (comme en prod)."""
+    doc = FneDocument(
+        type=FneDocumentType.GLOBAL,
+        cash_session_id=day["session_id"],
+        template="B2C",
+        status=status,
+        payload={"order_ids": day["rest"], "total_ttc_xof": 24000},
+    )
+    db.add(doc)
+    db.commit()
+    return doc
 
-    [doc] = _globals(db_session)
-    assert doc.status == FneStatus.QUEUED  # la clôture n'attend pas la DGI
-    assert sorted(doc.payload["order_ids"]) == sorted(day["rest"])
-    assert day["certified"] not in doc.payload["order_ids"]
-    assert doc.payload["total_ttc_xof"] == rest_ttc
 
-    # articles identiques regroupés, chacun avec son taux de TVA
-    items = {i["description"]: i for i in doc.payload["request"]["items"]}
-    assert items["Poulet Braisé"]["quantity"] == 3 and items["Poulet Braisé"]["taxes"] == ["TVA"]
-    assert items["Jus Bissap"]["quantity"] == 3 and items["Jus Bissap"]["taxes"] == ["TVAB"]
-    assert doc.payload["request"]["paymentMethod"] == "cash"  # 15 500 espèces > 10 000 Mobile Money
-    assert doc.payload["request"]["template"] == "B2C"
+def test_closing_no_longer_issues_a_global_invoice(client: TestClient, db_session: Session) -> None:
+    day = _day(client, "noglob")
+    _close(client, day, "noglob")
+    assert _globals(db_session) == []
 
-    # le worker l'envoie
-    provider = MockFneProvider()
-    sent = fne_service.retry_next_due(db_session, provider)
-    assert sent is not None and sent.id == doc.id
-    assert sent.status == FneStatus.CERTIFIED and sent.external_number
-    assert sent.fne_amount_ttc_xof == rest_ttc
-
-    # CA = FNE individuelles + facture globale
     summary = client.get("/api/v1/fne/daily-summary", headers=day["admin"]).json()
     assert summary["certified_ttc_xof"] == PRICE_POULET
-    assert summary["global_certified_ttc_xof"] == rest_ttc
-    assert summary["certified_ttc_xof"] + summary["global_certified_ttc_xof"] == summary["gross_ttc_xof"]
-    [g] = summary["global_documents"]
-    assert g["status"] == "CERTIFIED" and g["orders_count"] == 2 and g["external_number"] == sent.external_number
+    assert "global_documents" not in summary and "global_certified_ttc_xof" not in summary
 
-    # une vente incluse ne peut plus recevoir de FNE individuelle
+    # une vente restée sans FNE peut toujours en recevoir une individuelle
+    res = client.post(f"/api/v1/orders/{day['rest'][0]}/fne", headers=day["h"], json={"template": "B2C"})
+    assert res.status_code in (200, 201), res.text
+
+
+def test_an_existing_global_invoice_still_locks_its_sales(client: TestClient, db_session: Session) -> None:
+    day = _day(client, "oldglob")
+    _existing_global(db_session, day)
+
     again = client.post(f"/api/v1/orders/{day['rest'][0]}/fne", headers=day["h"], json={"template": "B2C"})
     assert again.status_code == 409
     assert again.json()["code"] == "FNE_ORDER_IN_GLOBAL"
@@ -123,49 +118,9 @@ def test_closing_certifies_only_what_is_left(client: TestClient, db_session: Ses
     assert any(r["type"] == "GLOBAL" and r["internal_reference"] == "Globale clôture · 2 ventes" for r in rows)
 
 
-def test_no_global_invoice_in_manual_mode(
-    client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    day = _day(client, "manual")
-    monkeypatch.setattr("caisse.core.deps.get_fne_provider", lambda: None)
-    _close(client, day, "manual")
-    assert _globals(db_session) == []
-
-
-def test_a_broken_global_invoice_never_blocks_the_closing(
-    client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    day = _day(client, "broken")
-
-    def not_configured(db: Session) -> None:
-        raise FneNotConfiguredError()
-
-    with monkeypatch.context() as m:
-        m.setattr(fne_service, "_issuer", not_configured)
-        _close(client, day, "broken")
-
-    [doc] = _globals(db_session)
-    assert doc.status == FneStatus.FAILED and "FNE_NOT_CONFIGURED" in (doc.last_error or "")
-    assert sorted(doc.payload["order_ids"]) == sorted(day["rest"])
-
-    # « Relancer » reconstruit la facture une fois la FNE paramétrée
+def test_a_failed_global_invoice_is_never_sent_again(client: TestClient, db_session: Session) -> None:
+    day = _day(client, "failglob")
+    doc = _existing_global(db_session, day, FneStatus.FAILED)
     res = client.post(f"/api/v1/fne/documents/{doc.id}/retry", headers=day["admin"])
-    assert res.status_code in (200, 201), res.text
-    db_session.expire_all()
-    assert db_session.get(FneDocument, doc.id).status == FneStatus.CERTIFIED
-
-
-def test_a_refused_ticket_fne_goes_into_the_global_invoice(client: TestClient, db_session: Session) -> None:
-    day = _day(client, "refused")
-    ticket = db_session.query(FneDocument).filter(FneDocument.order_id == day["certified"]).one()
-    ticket.status = FneStatus.FAILED
-    db_session.commit()
-
-    _close(client, day, "refused")
-    [doc] = _globals(db_session)
-    assert day["certified"] in doc.payload["order_ids"]
-
-    # l'ancienne FNE refusée ne peut plus être relancée : la vente est dans la globale
-    res = client.post(f"/api/v1/fne/documents/{ticket.id}/retry", headers=day["admin"])
     assert res.status_code == 409
-    assert res.json()["meta"]["reason"] == "in_global"
+    assert res.json()["meta"]["reason"] == "global_removed"
