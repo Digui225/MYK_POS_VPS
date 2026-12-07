@@ -21,8 +21,10 @@ from caisse.models.base import TimestampMixin, generate_uuid
 
 class MarketPurchaseList(Base, TimestampMixin):
     """Bon d'achat marché préparé par la caissière avant de faire les courses (D9) :
-    DRAFT (prévu) → VALIDATED (validé, argent remis, stock inchangé) → COMPLETED (réceptionné :
-    les quantités réellement reçues sont entrées en stock). Un bon DRAFT peut être annulé
+    DRAFT (prévu) → VALIDATED (validé, argent remis, stock inchangé ; les lignes se
+    réceptionnent une à une, D25) → COMPLETED (toutes les lignes réceptionnées ou le bon
+    clôturé). `received_at`/`received_by` : fin de la réception ; `stock_date` : jour de la
+    première ligne reçue (et du kit condiments). Un bon DRAFT peut être annulé
     (CANCELLED, motif obligatoire) : il n'est jamais supprimé (D10)."""
 
     __tablename__ = "market_purchase_lists"
@@ -98,11 +100,19 @@ class MarketPurchaseItem(Base, TimestampMixin):
     unit_price_xof: Mapped[int] = mapped_column(Integer, nullable=False)
     total_price_xof: Mapped[int] = mapped_column(Integer, nullable=False)
     received_quantity: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    # Réception par ligne (D25) : jour d'entrée en stock, date et auteur ; nuls tant que la
+    # ligne attend.
+    stock_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    received_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
 
     purchase_list: Mapped["MarketPurchaseList"] = relationship(
         "MarketPurchaseList", back_populates="items"
     )
     article = relationship("StockArticle")
+    received_by = relationship("User", foreign_keys=[received_by_user_id])
 
 
 class DailyPreparation(Base, TimestampMixin):

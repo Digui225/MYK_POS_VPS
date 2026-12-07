@@ -475,7 +475,7 @@ business_date,fiscal_group,quantity,gross_ht_xof,vat_xof,total_ttc_xof
 | GET | `/production/market-purchases/{id}/protein-analysis` | R / A | Comparatif des 9 protéines du bon vs ventes réelles et stock de la semaine |
 | POST | `/production/market-purchases/{id}/complete` | R / A | **Modifié D9** — Valider le bon : `DRAFT` → `VALIDATED`, argent remis (`deduct_from_cash_session`), **le stock ne bouge plus** |
 | POST | `/production/market-purchases/{id}/cancel` | E / R / A | **Ajout D10** — Annuler un bon pas encore validé (`DRAFT` → `CANCELLED`), corps `{"reason"}` obligatoire (voir ci-dessous) |
-| POST | `/production/market-purchases/{id}/receive` | R / A | **Ajout D9** — Réceptionner (`VALIDATED` → `COMPLETED`) ou corriger les quantités reçues d'un bon `COMPLETED` (voir ci-dessous) |
+| POST | `/production/market-purchases/{id}/receive` | R / A | **Ajout D9** — Réceptionner ligne par ligne (D25), corriger les quantités reçues ou clôturer le bon (voir ci-dessous) |
 | POST | `/production/opening-stock-corrections` | R / A | **Ajout D9** — Corriger le stock de départ d'un article à une journée (voir ci-dessous) |
 | POST | `/production/daily-preparations` | C / R / A | Saisir la sortie cuisine d'une protéine pour une journée (`prepared_quantity: 0` l'efface). Réponse : `status` (`VALIDATED` si la quantité confirme l'estimation ou s'il n'y en a pas, `ADJUSTED` sinon) et `estimated_quantity` |
 | POST | `/production/daily-preparations/validate-day` | C / R / A | **Ajout D6** — corps `{"business_date"}` : valider d'un coup les sorties `ESTIMATED` du jour. Réponse : `{business_date, validated_count, preparations[]}` |
@@ -496,6 +496,14 @@ Cycle du bon : `DRAFT` (prévu) → `VALIDATED` (validé, argent remis) → `COM
 Champs ajoutés (rétrocompatibles) : `MarketPurchaseItemOut.received_quantity` (null tant que non réceptionné), `MarketPurchaseListOut.received_at` et `received_by_user_name`. Les bons validés avant D9 (`COMPLETED`) ont `received_quantity` = quantité prévue (migration `028`).
 
 **Date d'entrée en stock** (09/11/2026, D13, rétrocompatible) : `MarketPurchaseListOut.stock_date` (date, null tant que non réceptionné) donne le jour des mouvements de stock du bon. Les bons réceptionnés avant D13 ont `stock_date` = `business_date` (migration `032`). Un bon réceptionné à la mauvaise date se recale par la commande d'administration `redate-reception` (retrait à l'ancienne date et même entrée à la nouvelle, signés et tracés ; stock et coût moyen inchangés), pas par l'API.
+
+**Réception ligne par ligne** (07/12/2026, D25, migration `037`) : les articles d'un bon ne sont pas tous achetés le même jour. Corps `{"lines": [...], "reason"?, "close"?: false}` :
+- une ligne **en attente** envoyée entre en stock avec la quantité reçue (`0` : non trouvée), au prix du bon, **au jour de sa réception** ; une ligne **absente reste en attente** (elle ne vaut plus la quantité prévue). Le kit condiments entre avec la première ligne reçue (`MarketPurchaseListOut.stock_date` = ce jour) ;
+- une ligne **déjà reçue** envoyée avec une autre quantité est une correction (motif obligatoire, sur un bon `VALIDATED` partiel comme `COMPLETED`), datée du jour de réception de **cette ligne** ;
+- `close: true` met à `0` les lignes encore en attente (sans mouvement) et termine le bon ;
+- le bon reste `VALIDATED` tant qu'une ligne attend, puis passe `COMPLETED` (`received_at` / `received_by_user_name` = fin de la réception).
+
+Champs ajoutés à `MarketPurchaseItemOut` (rétrocompatibles) : `stock_date`, `received_at`, `received_by_user_name` (nuls tant que la ligne attend). Les lignes des bons déjà réceptionnés reprennent la date et l'auteur du bon. `redate-reception` déplace chaque ligne depuis son propre jour vers le nouveau.
 
 #### Annulation des bons d'achat marché (D10, 05/11/2026)
 

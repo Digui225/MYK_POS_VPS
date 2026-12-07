@@ -87,6 +87,9 @@ def _format_purchase_out(purchase: MarketPurchaseList) -> MarketPurchaseListOut:
                 received_quantity=(
                     float(item.received_quantity) if item.received_quantity is not None else None
                 ),
+                stock_date=item.stock_date,
+                received_at=item.received_at,
+                received_by_user_name=item.received_by.full_name if item.received_by else None,
             )
             for item in purchase.items
         ],
@@ -665,6 +668,20 @@ def _fmt_qty(value: Decimal) -> str:
     return format(value.normalize(), "f")
 
 
+def _line_received(purchase: MarketPurchaseList, item: MarketPurchaseItem) -> bool:
+    """Ligne déjà entrée en stock : reçue (D25), ou bon réceptionné d'un bloc avant D25."""
+    return item.received_at is not None or purchase.status == PURCHASE_COMPLETED
+
+
+def _line_stock_date(purchase: MarketPurchaseList, item: MarketPurchaseItem) -> date:
+    """Jour d'entrée en stock d'une ligne reçue : le sien (D25), sinon celui du bon."""
+    return item.stock_date or _stock_date_of(purchase)
+
+
+def _received_qty(item: MarketPurchaseItem) -> Decimal:
+    return Decimal(item.received_quantity if item.received_quantity is not None else item.quantity)
+
+
 def receive_market_purchase(
     db: Session,
     purchase_id: str,
@@ -673,12 +690,14 @@ def receive_market_purchase(
     user: User,
     ctx: Any = None,
 ) -> MarketPurchaseListOut:
-    """Réception d'un bon validé : seules les quantités réellement reçues entrent en stock, au
-    prix du bon et au **jour de la réception** (D13 : un bon se prépare souvent la veille du
-    marché ; c'est l'arrivée des achats qui compte). Sur un bon déjà réceptionné, corrige les
-    quantités reçues : l'écart est un mouvement d'achat signé et tracé, daté comme la réception
-    (on ne modifie jamais un mouvement). Les quantités sont des valeurs cibles : renvoyer la
-    même demande ne change rien."""
+    """Réception ligne par ligne d'un bon validé (D25) : les articles ne sont pas tous achetés
+    le même jour. Une ligne en attente envoyée entre en stock avec la quantité reçue, au prix du
+    bon et au **jour de sa réception** (D13) ; une ligne absente reste en attente. Une ligne
+    déjà reçue envoyée avec une autre quantité est corrigée (motif obligatoire) : l'écart est un
+    mouvement d'achat signé et tracé, daté du jour de réception de la ligne (on ne modifie
+    jamais un mouvement). `close` met à 0 les lignes encore en attente (non trouvées).
+    Le kit condiments entre avec la première ligne reçue ; le bon passe COMPLETED quand toutes
+    ses lignes sont reçues. Valeurs cibles : renvoyer la même demande ne change rien."""
     purchase = _lock_purchase(db, purchase_id)
     if purchase.status == PURCHASE_DRAFT:
         raise ValidationError(
@@ -696,81 +715,95 @@ def receive_market_purchase(
         raise NotFoundError("Ligne de bon introuvable", meta={"item_ids": unknown})
     targets = {line.item_id: quantize_qty(Decimal(str(line.received_quantity))) for line in payload.lines}
 
-    first_reception = purchase.status == PURCHASE_VALIDATED
-    # quantité déjà entrée en stock par ligne (prévue pour les bons d'avant la réception)
-    current = {
-        iid: (
-            Decimal(0)
-            if first_reception
-            else Decimal(item.received_quantity if item.received_quantity is not None else item.quantity)
-        )
-        for iid, item in items.items()
-    }
-    wanted = {
-        iid: targets.get(iid, Decimal(item.quantity) if first_reception else current[iid])
-        for iid, item in items.items()
-    }
-    changes = {iid: wanted[iid] - current[iid] for iid in items if wanted[iid] != current[iid]}
+    receptions: dict[str, Decimal] = {}
+    corrections: dict[str, tuple[Decimal, Decimal]] = {}
+    for iid, wanted in targets.items():
+        item = items[iid]
+        if not _line_received(purchase, item):
+            receptions[iid] = wanted
+        elif wanted != _received_qty(item):
+            corrections[iid] = (_received_qty(item), wanted)
+    if payload.close:
+        for iid, item in items.items():
+            if iid not in receptions and not _line_received(purchase, item):
+                receptions[iid] = Decimal(0)
+    if not receptions and not corrections:
+        return _format_purchase_out(purchase)
 
     reason = (payload.reason or "").strip()
-    if not first_reception:
-        if not changes:
-            return _format_purchase_out(purchase)
-        if len(reason) < 3:
-            raise ValidationError(
-                "Indiquez le motif de la correction",
-                meta={"fields": [{"loc": ["body", "reason"], "type": "missing"}]},
-            )
+    if corrections and len(reason) < 3:
+        raise ValidationError(
+            "Indiquez le motif de la correction",
+            meta={"fields": [{"loc": ["body", "reason"], "type": "missing"}]},
+        )
 
+    today = _reception_day(db)
+    now = datetime.now(timezone.utc)
     label = purchase.business_date.strftime("%d/%m/%Y")
-    # Première réception : aujourd'hui. Correction : la date de la réception (date du bon pour
-    # les bons réceptionnés avant D13, qui n'ont pas de stock_date).
-    stock_date = _reception_day(db) if first_reception else _stock_date_of(purchase)
-    articles = stock_service.lock_existing(db, [str(items[iid].article_id) for iid in changes])
+    articles = stock_service.lock_existing(
+        db, [str(items[iid].article_id) for iid in (*receptions, *corrections)]
+    )
     movements: list[dict[str, Any]] = []
-    for iid, delta in changes.items():
+    for iid, qty in receptions.items():
         item = items[iid]
         article = articles[str(item.article_id)]
-        if first_reception:
-            text_reason = f"Achats marché #{purchase.business_date}"
-        else:
-            text_reason = (
-                f"Correction réception bon du {label} : "
-                f"{_fmt_qty(current[iid])} → {_fmt_qty(wanted[iid])} — {reason}"
-            )[:255]
+        if qty != 0:
+            _purchase_entry(
+                db,
+                article,
+                qty,
+                Decimal(item.unit_price_xof),
+                business_date=today,
+                user_id=str(user.id),
+                reason=f"Achats marché #{purchase.business_date}",
+            )
+        item.received_quantity = qty
+        item.stock_date = today
+        item.received_at = now
+        item.received_by_user_id = str(user.id)
+        movements.append({"article": article.name, "received": str(qty)})
+    for iid, (current, wanted) in corrections.items():
+        item = items[iid]
+        article = articles[str(item.article_id)]
         _purchase_entry(
             db,
             article,
-            delta,
+            wanted - current,
             Decimal(item.unit_price_xof),
-            business_date=stock_date,
+            business_date=_line_stock_date(purchase, item),
             user_id=str(user.id),
-            reason=text_reason,
+            reason=(
+                f"Correction réception bon du {label} : "
+                f"{_fmt_qty(current)} → {_fmt_qty(wanted)} — {reason}"
+            )[:255],
         )
-        movements.append(
-            {"article": article.name, "from": str(current[iid]), "to": str(wanted[iid])}
-        )
-    for iid, item in items.items():
-        item.received_quantity = wanted[iid]
+        item.received_quantity = wanted
+        movements.append({"article": article.name, "from": str(current), "to": str(wanted)})
 
-    if first_reception:
-        purchase.stock_date = stock_date
+    if receptions and purchase.stock_date is None:
+        # première ligne reçue : le kit condiments entre en stock ce jour-là
+        purchase.stock_date = today
         _enter_condiments_kit(db, purchase, str(user.id))
+    if purchase.status == PURCHASE_VALIDATED and all(
+        item.received_at is not None for item in items.values()
+    ):
         purchase.status = PURCHASE_COMPLETED
-        purchase.received_at = datetime.now(timezone.utc)
+        purchase.received_at = now
         purchase.received_by_user_id = str(user.id)
 
     audit_service.log(
         db,
-        "market_purchase.receive" if first_reception else "market_purchase.receipt_correction",
+        "market_purchase.receive" if receptions else "market_purchase.receipt_correction",
         ctx=ctx,
         user_id=str(user.id),
         entity="market_purchase",
         entity_id=str(purchase.id),
         after={
             "business_date": str(purchase.business_date),
-            "stock_date": str(stock_date),
+            "stock_date": str(today) if receptions else None,
             "lines": movements,
+            "closed": payload.close,
+            "status": purchase.status,
             "reason": reason or None,
         },
     )
@@ -788,10 +821,11 @@ def redate_market_reception(
     reason: str,
 ) -> list[dict[str, Any]]:
     """Recale la date d'entrée en stock d'un bon déjà réceptionné (D13), sans modifier aucun
-    mouvement : pour chaque achat reçu (et le kit condiments), un retrait daté de l'ancienne
-    date et la même entrée datée de la nouvelle, au prix du bon. Le stock et le coût moyen ne
-    changent pas ; seuls les achats changent de jour (et de semaine dans la matrice).
-    Renvoie les mouvements faits ; rien si le bon est déjà à cette date."""
+    mouvement : pour chaque achat reçu (et le kit condiments), un retrait daté de son ancien
+    jour et la même entrée datée du nouveau, au prix du bon. Avec la réception par ligne (D25),
+    chaque ligne part de son propre jour ; toutes arrivent au même. Le stock et le coût moyen
+    ne changent pas ; seuls les achats changent de jour (et de semaine dans la matrice).
+    Renvoie les mouvements faits ; rien si tout le bon est déjà à cette date."""
     purchase = _lock_purchase(db, purchase_id)
     if purchase.status != PURCHASE_COMPLETED:
         raise ValidationError(
@@ -804,14 +838,13 @@ def redate_market_reception(
             meta={"fields": [{"loc": ["body", "reason"], "type": "missing"}]},
         )
     old_date = _stock_date_of(purchase)
-    if new_date == old_date:
-        return []
 
-    lines: list[tuple[str, Decimal, Decimal]] = [
+    lines: list[tuple[str, Decimal, Decimal, date]] = [
         (
             str(item.article_id),
-            Decimal(item.received_quantity if item.received_quantity is not None else item.quantity),
+            _received_qty(item),
             Decimal(item.unit_price_xof),
+            _line_stock_date(purchase, item),
         )
         for item in purchase.items
     ]
@@ -824,22 +857,24 @@ def redate_market_reception(
             for a in db.query(StockArticle).filter(StockArticle.name.in_(names)).all()
         }
         lines += [
-            (kit_ids[str(c["name"])], Decimal(c["quantity"]), Decimal(c["unit_price_xof"]))
+            (kit_ids[str(c["name"])], Decimal(c["quantity"]), Decimal(c["unit_price_xof"]), old_date)
             for c in DEFAULT_MARKET_CONDIMENTS_KIT
             if str(c["name"]) in kit_ids
         ]
-    lines = [line for line in lines if line[1] != 0]
+    lines = [line for line in lines if line[1] != 0 and line[3] != new_date]
+    if not lines and old_date == new_date:
+        return []
 
     label = purchase.business_date.strftime("%d/%m/%Y")
-    text = (
-        f"Recalage réception bon du {label} : {old_date.strftime('%d/%m/%Y')} → "
-        f"{new_date.strftime('%d/%m/%Y')} — {reason}"
-    )[:255]
-    articles = stock_service.lock_existing(db, [aid for aid, _, _ in lines])
+    articles = stock_service.lock_existing(db, [aid for aid, _, _, _ in lines])
     movements: list[dict[str, Any]] = []
-    for aid, qty, unit_cost in lines:
+    for aid, qty, unit_cost, from_date in lines:
         article = articles[aid]
-        for day, signed in ((old_date, -qty), (new_date, qty)):
+        text = (
+            f"Recalage réception bon du {label} : {from_date.strftime('%d/%m/%Y')} → "
+            f"{new_date.strftime('%d/%m/%Y')} — {reason}"
+        )[:255]
+        for day, signed in ((from_date, -qty), (new_date, qty)):
             stock_service.move(
                 db,
                 article,
@@ -853,6 +888,8 @@ def redate_market_reception(
         movements.append({"article": article.name, "quantity": _fmt_qty(qty)})
 
     purchase.stock_date = new_date
+    for item in purchase.items:
+        item.stock_date = new_date
     audit_service.log(
         db,
         "market_purchase.reception_redated",

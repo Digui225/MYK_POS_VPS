@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from caisse.models.catalog import Category, Product
 from caisse.models.stock import ProductComponent, StockArticle
 from caisse.services import production_service
+from tests.integration.market_helpers import receive_all_lines
 
 
 def test_production_and_market_purchases_workflow(
@@ -116,11 +117,7 @@ def test_production_and_market_purchases_workflow(
     assert chicken_art.quantity == Decimal("0")
     # Réception le jour du bon (D13 : le stock entre au jour de la réception)
     monkeypatch.setattr(production_service, "_reception_day", lambda _db: date(2026, 10, 19))
-    rec_res = client.post(
-        f"/api/v1/production/market-purchases/{purchase_id}/receive",
-        headers=resp_headers,
-        json={},
-    )
+    rec_res = receive_all_lines(client, resp_headers, purchase_id)
     assert rec_res.status_code == 200, rec_res.text
     assert rec_res.json()["status"] == "COMPLETED"
 
@@ -305,9 +302,7 @@ def test_market_purchase_auto_creates_new_stock_article(client: TestClient, db_s
     )
     assert complete_res.status_code == 200
     assert complete_res.json()["status"] == "VALIDATED"
-    rec_res = client.post(
-        f"/api/v1/production/market-purchases/{purchase_id}/receive", headers=headers, json={}
-    )
+    rec_res = receive_all_lines(client, headers, purchase_id)
     assert rec_res.status_code == 200, rec_res.text
 
     # Le stock de Gingembre doit maintenant être entré à 3.5 kg

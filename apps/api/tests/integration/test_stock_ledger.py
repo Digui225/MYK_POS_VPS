@@ -19,6 +19,7 @@ from caisse.models.production import DailyPreparation
 from caisse.models.stock import ProductComponent, StockArticle, StockMovement
 from caisse.services import production_service, reporting_service
 from caisse.services.production_service import get_weekly_matrix
+from tests.integration.market_helpers import receive_all_lines
 
 
 def _headers(client: TestClient, pin: str) -> dict[str, str]:
@@ -126,9 +127,7 @@ def test_matrice_egale_au_stock_avec_tous_les_mouvements(
     assert client.post(
         f"/api/v1/production/market-purchases/{bon['id']}/complete", headers=resp
     ).status_code == 200
-    assert client.post(
-        f"/api/v1/production/market-purchases/{bon['id']}/receive", headers=resp, json={}
-    ).status_code == 200
+    assert receive_all_lines(client, resp, bon["id"]).status_code == 200
 
     # Lundi 09/11 : 2 plats du menu + 1 plat hors menu, perte de 1, inventaire 12 (−4)
     s1 = _open(client, caissier, "2026-11-09")

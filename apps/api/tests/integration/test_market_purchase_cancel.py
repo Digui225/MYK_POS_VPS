@@ -10,6 +10,7 @@ from caisse.core.security import hash_pin
 from caisse.models.audit import AuditLog
 from caisse.models.stock import StockArticle, StockMovement
 from caisse.models.user import User
+from tests.integration.market_helpers import receive_all_lines
 
 URL = "/api/v1/production/market-purchases"
 
@@ -108,7 +109,7 @@ def test_bon_valide_ou_receptionne_non_annulable(
     assert res.status_code == 409
     assert res.json()["code"] == "PURCHASE_NOT_CANCELLABLE"
 
-    assert client.post(f"{URL}/{bon}/receive", headers=resp, json={}).status_code == 200
+    assert receive_all_lines(client, resp, bon).status_code == 200
     res = client.post(f"{URL}/{bon}/cancel", headers=resp, json={"reason": "Erreur"})
     assert res.status_code == 409
 

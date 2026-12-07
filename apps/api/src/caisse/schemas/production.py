@@ -40,8 +40,11 @@ class MarketPurchaseItemOut(BaseSchema):
     unit_price_xof: int
     total_price_xof: int
     received_quantity: float | None = Field(
-        None, description="Quantité réellement reçue ; null tant que le bon n'est pas réceptionné"
+        None, description="Quantité réellement reçue ; null tant que la ligne attend"
     )
+    stock_date: date | None = Field(None, description="Jour d'entrée en stock de la ligne")
+    received_at: datetime | None = Field(None, description="Réception de la ligne")
+    received_by_user_name: str | None = None
 
 
 class MarketPurchaseListCreate(BaseModel):
@@ -102,20 +105,25 @@ class MarketPurchaseReceiveLine(BaseModel):
 
 
 class MarketPurchaseReceive(BaseModel):
-    """Réception d'un bon validé, ou correction d'un bon déjà réceptionné. Les quantités sont
-    des valeurs cibles : renvoyer la même demande ne change rien."""
+    """Réception ligne par ligne d'un bon validé (D25), correction de lignes déjà reçues, et
+    clôture du bon. Les quantités sont des valeurs cibles : renvoyer la même demande ne change
+    rien."""
 
     lines: list[MarketPurchaseReceiveLine] = Field(
         default_factory=list,
         description=(
-            "Quantités reçues. À la réception, une ligne absente vaut la quantité prévue ; "
-            "à la correction, une ligne absente ne change pas"
+            "Lignes à réceptionner ou à corriger ; une ligne absente ne change pas "
+            "(elle reste en attente si elle n'a pas été reçue)"
         ),
     )
     reason: str | None = Field(
         None,
         max_length=200,
-        description="Motif, obligatoire pour corriger un bon déjà réceptionné",
+        description="Motif, obligatoire pour corriger une ligne déjà reçue",
+    )
+    close: bool = Field(
+        False,
+        description="Clôturer le bon : les lignes encore en attente passent à 0 (non trouvées)",
     )
 
 

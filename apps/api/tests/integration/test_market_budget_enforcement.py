@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from caisse.core.security import hash_pin
 from caisse.models.stock import StockArticle
 from caisse.models.user import User
+from tests.integration.market_helpers import receive_all_lines
 
 
 def _setup_users(db_session: Session) -> None:
@@ -219,9 +220,7 @@ def test_market_purchase_with_and_without_condiments_envelope(
     assert complete_resp.json()["status"] == "VALIDATED"
 
     # D9 : le stock n'entre qu'à la réception (quantités prévues par défaut)
-    receive_resp = client.post(
-        f"/api/v1/production/market-purchases/{purchase_id}/receive", headers=headers, json={}
-    )
+    receive_resp = receive_all_lines(client, headers, purchase_id)
     assert receive_resp.status_code == 200, receive_resp.text
     assert receive_resp.json()["status"] == "COMPLETED"
 
@@ -282,9 +281,7 @@ def test_market_purchase_with_and_without_condiments_envelope(
         headers=headers,
     )
     assert complete_hebdo.status_code == 200
-    assert client.post(
-        f"/api/v1/production/market-purchases/{hebdo_data['id']}/receive", headers=headers, json={}
-    ).status_code == 200
+    assert receive_all_lines(client, headers, hebdo_data["id"]).status_code == 200
 
     # Vérification : Décaissement = 20 000 + 120 000 = 140 000 XOF
     db_session.expire_all()

@@ -149,7 +149,7 @@ def cancel_market_purchase_endpoint(
 @router.post(
     "/market-purchases/{purchase_id}/receive",
     response_model=MarketPurchaseListOut,
-    summary="Réceptionner un bon validé, ou corriger les quantités reçues (Responsable)",
+    summary="Réceptionner des lignes d'un bon validé, corriger ou clôturer (Responsable)",
 )
 def receive_market_purchase_endpoint(
     purchase_id: str,
@@ -158,13 +158,15 @@ def receive_market_purchase_endpoint(
     db: DbSession,
     ctx: Ctx,
 ) -> MarketPurchaseListOut:
-    """`VALIDATED` → `COMPLETED` : les quantités réellement reçues entrent en stock (une ligne
-    absente vaut la quantité prévue, 0 si l'article n'a pas été trouvé), au prix du bon et à la
-    date du bon ; le kit condiments éventuel entre aussi en stock.
+    """Réception ligne par ligne (D25) : chaque ligne envoyée encore en attente entre en stock
+    avec la quantité reçue (0 : non trouvée), au prix du bon et au jour de sa réception ; une
+    ligne absente reste en attente. Le kit condiments entre avec la première ligne reçue. Le bon
+    reste `VALIDATED` tant qu'une ligne attend, puis passe `COMPLETED`. `close: true` met à 0
+    les lignes encore en attente et termine le bon.
 
-    Sur un bon `COMPLETED`, corrige les quantités reçues (motif obligatoire) : l'écart est une
-    entrée ou un retrait d'achat signé, daté du bon et tracé ; aucun mouvement n'est modifié.
-    Les quantités sont des valeurs cibles : rejouer la même demande ne change rien."""
+    Une ligne déjà reçue envoyée avec une autre quantité est corrigée (motif obligatoire) :
+    l'écart est une entrée ou un retrait d'achat signé, daté du jour de réception de la ligne
+    et tracé ; aucun mouvement n'est modifié. Valeurs cibles : rejouer ne change rien."""
     return production_service.receive_market_purchase(
         db, purchase_id, payload, user=responsible_user, ctx=ctx
     )

@@ -5819,8 +5819,8 @@
         "tags": [
           "Achats March\u00e9 & Production Cuisine"
         ],
-        "summary": "R\u00e9ceptionner un bon valid\u00e9, ou corriger les quantit\u00e9s re\u00e7ues (Responsable)",
-        "description": "`VALIDATED` \u2192 `COMPLETED` : les quantit\u00e9s r\u00e9ellement re\u00e7ues entrent en stock (une ligne\nabsente vaut la quantit\u00e9 pr\u00e9vue, 0 si l'article n'a pas \u00e9t\u00e9 trouv\u00e9), au prix du bon et \u00e0 la\ndate du bon ; le kit condiments \u00e9ventuel entre aussi en stock.\n\nSur un bon `COMPLETED`, corrige les quantit\u00e9s re\u00e7ues (motif obligatoire) : l'\u00e9cart est une\nentr\u00e9e ou un retrait d'achat sign\u00e9, dat\u00e9 du bon et trac\u00e9 ; aucun mouvement n'est modifi\u00e9.\nLes quantit\u00e9s sont des valeurs cibles : rejouer la m\u00eame demande ne change rien.",
+        "summary": "R\u00e9ceptionner des lignes d'un bon valid\u00e9, corriger ou cl\u00f4turer (Responsable)",
+        "description": "R\u00e9ception ligne par ligne (D25) : chaque ligne envoy\u00e9e encore en attente entre en stock\navec la quantit\u00e9 re\u00e7ue (0 : non trouv\u00e9e), au prix du bon et au jour de sa r\u00e9ception ; une\nligne absente reste en attente. Le kit condiments entre avec la premi\u00e8re ligne re\u00e7ue. Le bon\nreste `VALIDATED` tant qu'une ligne attend, puis passe `COMPLETED`. `close: true` met \u00e0 0\nles lignes encore en attente et termine le bon.\n\nUne ligne d\u00e9j\u00e0 re\u00e7ue envoy\u00e9e avec une autre quantit\u00e9 est corrig\u00e9e (motif obligatoire) :\nl'\u00e9cart est une entr\u00e9e ou un retrait d'achat sign\u00e9, dat\u00e9 du jour de r\u00e9ception de la ligne\net trac\u00e9 ; aucun mouvement n'est modifi\u00e9. Valeurs cibles : rejouer ne change rien.",
         "operationId": "receive_market_purchase_endpoint_api_v1_production_market_purchases__purchase_id__receive_post",
         "security": [
           {
@@ -13425,7 +13425,44 @@
               }
             ],
             "title": "Received Quantity",
-            "description": "Quantit\u00e9 r\u00e9ellement re\u00e7ue ; null tant que le bon n'est pas r\u00e9ceptionn\u00e9"
+            "description": "Quantit\u00e9 r\u00e9ellement re\u00e7ue ; null tant que la ligne attend"
+          },
+          "stock_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock Date",
+            "description": "Jour d'entr\u00e9e en stock de la ligne"
+          },
+          "received_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received At",
+            "description": "R\u00e9ception de la ligne"
+          },
+          "received_by_user_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received By User Name"
           }
         },
         "type": "object",
@@ -13699,7 +13736,7 @@
             },
             "type": "array",
             "title": "Lines",
-            "description": "Quantit\u00e9s re\u00e7ues. \u00c0 la r\u00e9ception, une ligne absente vaut la quantit\u00e9 pr\u00e9vue ; \u00e0 la correction, une ligne absente ne change pas"
+            "description": "Lignes \u00e0 r\u00e9ceptionner ou \u00e0 corriger ; une ligne absente ne change pas (elle reste en attente si elle n'a pas \u00e9t\u00e9 re\u00e7ue)"
           },
           "reason": {
             "anyOf": [
@@ -13712,12 +13749,18 @@
               }
             ],
             "title": "Reason",
-            "description": "Motif, obligatoire pour corriger un bon d\u00e9j\u00e0 r\u00e9ceptionn\u00e9"
+            "description": "Motif, obligatoire pour corriger une ligne d\u00e9j\u00e0 re\u00e7ue"
+          },
+          "close": {
+            "type": "boolean",
+            "title": "Close",
+            "description": "Cl\u00f4turer le bon : les lignes encore en attente passent \u00e0 0 (non trouv\u00e9es)",
+            "default": false
           }
         },
         "type": "object",
         "title": "MarketPurchaseReceive",
-        "description": "R\u00e9ception d'un bon valid\u00e9, ou correction d'un bon d\u00e9j\u00e0 r\u00e9ceptionn\u00e9. Les quantit\u00e9s sont\ndes valeurs cibles : renvoyer la m\u00eame demande ne change rien."
+        "description": "R\u00e9ception ligne par ligne d'un bon valid\u00e9 (D25), correction de lignes d\u00e9j\u00e0 re\u00e7ues, et\ncl\u00f4ture du bon. Les quantit\u00e9s sont des valeurs cibles : renvoyer la m\u00eame demande ne change\nrien."
       },
       "MarketPurchaseReceiveLine": {
         "properties": {

@@ -16,6 +16,7 @@ from caisse.models.production import MarketPurchaseList
 from caisse.models.stock import StockArticle, StockMovement
 from caisse.services import production_service
 from caisse.services.production_service import get_weekly_matrix, redate_market_reception
+from tests.integration.market_helpers import receive_all_lines
 
 BON_DATE = "2026-10-30"
 
@@ -101,7 +102,7 @@ def test_reception_puis_correction_des_quantites_recues(
     # Caissier non autorisé à réceptionner
     assert client.post(f"{url}/receive", headers=caissier, json={}).status_code == 403
 
-    # Réception : 26 brochets reçus (24 prévus) ; Sosso absente du corps = quantité prévue
+    # Réception du brochet seul : 26 reçus (24 prévus) ; la Sosso, absente, reste en attente
     rec = client.post(
         f"{url}/receive",
         headers=resp,
@@ -109,10 +110,21 @@ def test_reception_puis_correction_des_quantites_recues(
     )
     assert rec.status_code == 200, rec.text
     body = rec.json()
+    assert body["status"] == "VALIDATED"
+    received = {i["article_id"]: i["received_quantity"] for i in body["items"]}
+    assert received == {brochet: 26.0, sosso: None}
+    assert _stock(db_session, sosso) == 6
+
+    # Puis la Sosso : toutes les lignes reçues, le bon est réceptionné
+    rec = client.post(
+        f"{url}/receive",
+        headers=resp,
+        json={"lines": [{"item_id": items[sosso], "received_quantity": 7}]},
+    )
+    body = rec.json()
     assert body["status"] == "COMPLETED"
     assert body["received_by_user_name"]
-    received = {i["article_id"]: i["received_quantity"] for i in body["items"]}
-    assert received == {brochet: 26.0, sosso: 7.0}
+    assert all(i["received_by_user_name"] and i["stock_date"] == BON_DATE for i in body["items"])
     assert _stock(db_session, brochet) == 32
     assert _stock(db_session, sosso) == 13
     movement = (
@@ -213,7 +225,7 @@ def test_le_stock_entre_au_jour_de_la_reception_et_se_recale(
     assert client.post(f"{url}/complete", headers=resp).status_code == 200
 
     _receive_on(monkeypatch, "2026-11-02")
-    rec = client.post(f"{url}/receive", headers=resp, json={})
+    rec = receive_all_lines(client, resp, bon["id"])
     assert rec.status_code == 200, rec.text
     assert (rec.json()["business_date"], rec.json()["stock_date"]) == (BON_DATE, "2026-11-02")
 
@@ -250,7 +262,7 @@ def test_recalage_d_un_bon_recu_a_la_date_du_bon(
     url = f"/api/v1/production/market-purchases/{bon['id']}"
     assert client.post(f"{url}/complete", headers=resp).status_code == 200
     _receive_on(monkeypatch, BON_DATE)
-    assert client.post(f"{url}/receive", headers=resp, json={}).status_code == 200
+    assert receive_all_lines(client, resp, bon["id"]).status_code == 200
 
     db_session.expire_all()
     before = db_session.get(StockArticle, brochet)
@@ -287,3 +299,76 @@ def test_recalage_d_un_bon_recu_a_la_date_du_bon(
     monday_week = get_weekly_matrix(db_session, date(2026, 11, 2), date(2026, 11, 6))
     assert friday_week.total_weekly_purchases_xof == 0
     assert monday_week.total_weekly_purchases_xof == 25 * 1000
+
+
+def test_reception_ligne_par_ligne_sur_deux_jours_puis_cloture(
+    client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D25 : le brochet arrive le lundi, la sosso le mardi, le loss n'est jamais trouvé. Chaque
+    achat compte au jour de son arrivée ; la clôture termine le bon sans toucher au stock."""
+    caissier = _headers(client, "123456")
+    resp = _headers(client, "654321")
+    brochet = _protein(db_session, "Brochet", 0, 800)
+    sosso = _protein(db_session, "Sosso", 0, 1540)
+    loss = _protein(db_session, "Loss", 0, 556)
+    for key, aid in (("c-b", brochet), ("c-s", sosso), ("c-l", loss)):
+        _count(client, resp, key, "2026-10-26", aid, 2)
+    bon = _bon(client, caissier, [(brochet, 20, 800), (sosso, 6, 1540), (loss, 4, 556)])
+    items = {i["article_id"]: i["id"] for i in bon["items"]}
+    url = f"/api/v1/production/market-purchases/{bon['id']}"
+    assert client.post(f"{url}/complete", headers=resp).status_code == 200
+
+    def line(aid: str, qty: float) -> dict[str, object]:
+        return {"item_id": items[aid], "received_quantity": qty}
+
+    _receive_on(monkeypatch, "2026-11-02")
+    body = client.post(f"{url}/receive", headers=resp, json={"lines": [line(brochet, 20)]}).json()
+    assert body["status"] == "VALIDATED"
+    assert body["stock_date"] == "2026-11-02"
+    lines = {i["article_id"]: i for i in body["items"]}
+    assert (lines[brochet]["stock_date"], lines[sosso]["stock_date"]) == ("2026-11-02", None)
+
+    # Rejouer la même ligne ne refait rien
+    client.post(f"{url}/receive", headers=resp, json={"lines": [line(brochet, 20)]})
+    assert _stock(db_session, brochet) == 22
+
+    _receive_on(monkeypatch, "2026-11-03")
+    body = client.post(f"{url}/receive", headers=resp, json={"lines": [line(sosso, 6)]}).json()
+    assert body["status"] == "VALIDATED"
+    assert _stock(db_session, sosso) == 8
+
+    # Corriger une ligne reçue (motif obligatoire), même si le bon attend encore une ligne
+    fix: dict[str, object] = {"lines": [line(brochet, 19)]}
+    assert client.post(f"{url}/receive", headers=resp, json=fix).status_code == 422
+    fix["reason"] = "Un brochet abîmé"
+    assert client.post(f"{url}/receive", headers=resp, json=fix).status_code == 200
+    assert _stock(db_session, brochet) == 21
+
+    # Clôture : le loss, jamais trouvé, passe à 0 sans mouvement ; le bon est réceptionné
+    _receive_on(monkeypatch, "2026-11-04")
+    body = client.post(f"{url}/receive", headers=resp, json={"close": True}).json()
+    assert body["status"] == "COMPLETED"
+    lines = {i["article_id"]: i for i in body["items"]}
+    assert (lines[loss]["received_quantity"], lines[loss]["stock_date"]) == (0.0, "2026-11-04")
+    assert _stock(db_session, loss) == 2
+
+    by_day = sorted(
+        (m.business_date, m.article_id == brochet, m.quantity)
+        for m in db_session.query(StockMovement).filter(StockMovement.type == "PURCHASE_IN")
+    )
+    assert by_day == [
+        (date(2026, 11, 2), True, -1),  # correction datée du jour de réception du brochet
+        (date(2026, 11, 2), True, 20),
+        (date(2026, 11, 3), False, 6),
+    ]
+    week = get_weekly_matrix(db_session, date(2026, 11, 2), date(2026, 11, 6))
+    rows = {r.article_id: r for r in week.rows}
+    assert rows[brochet].weekly_purchased_qty == 19.0
+    assert rows[sosso].weekly_purchased_qty == 6.0
+    assert rows[loss].weekly_purchased_qty == 0.0
+
+    # Un bon clôturé se recale ligne par ligne vers un même jour
+    moves = redate_market_reception(
+        db_session, bon["id"], date(2026, 11, 3), user_id="usr-admin-01", reason="Tout reçu mardi"
+    )
+    assert moves == [{"article": "Brochet", "quantity": "19"}]
