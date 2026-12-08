@@ -17,6 +17,7 @@ from caisse.domain.order_rules import (
 from caisse.domain.split_rules import split_by_seat
 from caisse.infrastructure.websocket.manager import ws_manager
 from caisse.models.order import Order, OrderItem
+from caisse.models.payment import Payment
 from caisse.models.user import User
 from caisse.repositories.catalog import CatalogRepository
 from caisse.repositories.orders import OrderRepository
@@ -32,10 +33,17 @@ from caisse.schemas.orders import (
     OrderItemAddRequest,
     OrderItemRemoveRequest,
     OrderItemResponse,
+    OrderPaymentMethod,
     OrderResponse,
 )
 from caisse.services.audit_service import AuditService
 from caisse.services.printing_service import PrintingService
+
+
+def _payment_order(payment: Payment) -> tuple[bool, datetime]:
+    """Ordre d'encaissement ; un paiement pas encore écrit en base passe en dernier."""
+    created = payment.created_at
+    return (created is None, created or datetime.min.replace(tzinfo=timezone.utc))
 
 
 class OrderService:
@@ -714,6 +722,11 @@ class OrderService:
             paid_xof=order.paid_xof,
             due_xof=order.due_xof,
             items=items_responses,
+            payment_methods=[
+                OrderPaymentMethod(method=p.method, provider=p.provider, amount_xof=p.amount_xof)
+                for p in sorted(order.payments, key=_payment_order)
+                if p.status == PaymentStatus.CAPTURED
+            ],
             opened_at=order.opened_at.isoformat(),
             paid_at=order.paid_at.isoformat() if order.paid_at else None,
             cancelled_reason=order.cancelled_reason,

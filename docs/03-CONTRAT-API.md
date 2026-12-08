@@ -270,7 +270,7 @@ Les tables absentes de `placements` gardent leur place ; une position `null` ret
 | POST | `/orders/{id}/dispatch` | C / S | **Envoi en cuisine** (idempotent, `Idempotency-Key` obligatoire) : lignes + bon cuisine |
 | POST | `/orders/{id}/bill-request` | S / C | Demander l'addition à la caisse |
 | GET | `/orders/{id}` | C / S / R / A | Détail complet (inclut `note_label`) |
-| GET | `/orders?status=&business_date=&date_from=&date_to=&order_type=&search=` | C / S / R / A | Historique des commandes du restaurant (filtrable par date, type, statut ou recherche de plat) |
+| GET | `/orders?status=&business_date=&date_from=&date_to=&order_type=&search=` | C / S / R / A | Historique des commandes du restaurant (filtrable par date, type, statut ou recherche de plat). **D26** (08/12/2026, rétrocompatible) : `OrderResponse.payment_methods` = paiements encaissés (`CAPTURED`) dans l'ordre, `[{method, provider, amount_xof}]` (`provider` : opérateur mobile money, nul sinon) |
 | POST | `/orders/{id}/items` | C | Ajouter une ligne |
 | PATCH | `/orders/{id}/items/{item_id}` | C | Quantité, note |
 | DELETE | `/orders/{id}/items/{item_id}` | C + override (R/A) | Retirer (motif obligatoire) |

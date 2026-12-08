@@ -24,6 +24,15 @@ class OrderItemResponse(BaseSchema):
     removal_reason: str | None = None
 
 
+class OrderPaymentMethod(BaseSchema):
+    """Moyen d'un paiement encaissé de la commande (D26) : méthode, opérateur mobile money
+    (WAVE, ORANGE_MONEY, MTN_MOMO, MOOV ; nul hors mobile money) et montant."""
+
+    method: str
+    provider: str | None = None
+    amount_xof: int
+
+
 class OrderResponse(BaseSchema):
     id: str
     order_number: str
@@ -44,6 +53,8 @@ class OrderResponse(BaseSchema):
     paid_xof: int = 0
     due_xof: int = 0
     items: list[OrderItemResponse] = []
+    # Paiements encaissés (CAPTURED), dans l'ordre d'encaissement (D26)
+    payment_methods: list[OrderPaymentMethod] = []
     opened_at: str
     paid_at: str | None = None
     cancelled_reason: str | None = None

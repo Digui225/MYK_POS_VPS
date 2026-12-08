@@ -14551,6 +14551,36 @@
         ],
         "title": "OrderItemResponse"
       },
+      "OrderPaymentMethod": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "title": "Method"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "amount_xof": {
+            "type": "integer",
+            "title": "Amount Xof"
+          }
+        },
+        "type": "object",
+        "required": [
+          "method",
+          "amount_xof"
+        ],
+        "title": "OrderPaymentMethod",
+        "description": "Moyen d'un paiement encaiss\u00e9 de la commande (D26) : m\u00e9thode, op\u00e9rateur mobile money\n(WAVE, ORANGE_MONEY, MTN_MOMO, MOOV ; nul hors mobile money) et montant."
+      },
       "OrderPaymentResult": {
         "properties": {
           "payment": {
@@ -14757,6 +14787,14 @@
             },
             "type": "array",
             "title": "Items",
+            "default": []
+          },
+          "payment_methods": {
+            "items": {
+              "$ref": "#/components/schemas/OrderPaymentMethod"
+            },
+            "type": "array",
+            "title": "Payment Methods",
             "default": []
           },
           "opened_at": {

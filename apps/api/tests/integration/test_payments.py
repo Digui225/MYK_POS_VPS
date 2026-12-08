@@ -176,6 +176,14 @@ def test_split_payment_flow(client: TestClient) -> None:
     all_pays = client.get(f"/api/v1/orders/{order_id}/payments", headers=headers).json()
     assert len(all_pays) == 2
 
+    # 5. L'historique montre les moyens de paiement du ticket, dans l'ordre (D26)
+    history = client.get("/api/v1/orders", headers=headers, params={"status": "PAID"}).json()
+    listed = next(o for o in history["items"] if o["id"] == order_id)
+    assert listed["payment_methods"] == [
+        {"method": "MOBILE_MONEY", "provider": "Wave", "amount_xof": 4000},
+        {"method": "CASH", "provider": None, "amount_xof": 6000},
+    ]
+
 
 def test_printing_reprint_and_manual_drawer(client: TestClient) -> None:
     # 1. Login caissière & responsable

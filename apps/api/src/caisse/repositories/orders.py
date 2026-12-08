@@ -1,7 +1,7 @@
 from datetime import date, datetime
 
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from caisse.core.pagination import PageRequest, newest_first
 from caisse.models.cash_session import CashSession
@@ -102,7 +102,11 @@ class OrderRepository(BaseRepository[Order]):
     ) -> list[Order]:
         if page is not None:
             stmt = newest_first(
-                select(Order).options(joinedload(Order.items), joinedload(Order.table)),
+                select(Order).options(
+                    joinedload(Order.items),
+                    joinedload(Order.table),
+                    selectinload(Order.payments),
+                ),
                 Order.opened_at,
                 Order.id,
                 page,
@@ -136,7 +140,9 @@ class OrderRepository(BaseRepository[Order]):
                 )
             return list(self.db.scalars(stmt).unique().all())
 
-        query = self.db.query(Order).options(joinedload(Order.items), joinedload(Order.table))
+        query = self.db.query(Order).options(
+            joinedload(Order.items), joinedload(Order.table), selectinload(Order.payments)
+        )
         if session_id:
             query = query.filter(Order.cash_session_id == str(session_id))
         if status:
