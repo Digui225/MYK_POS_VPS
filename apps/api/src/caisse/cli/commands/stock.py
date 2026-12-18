@@ -39,7 +39,8 @@ def cmd_redate_reception(db: Session, args: argparse.Namespace) -> None:
         qty = item.received_quantity if item.received_quantity is not None else item.quantity
         name = item.article.name if item.article else item.article_id
         day = item.stock_date or old_date
-        print(f"   {name} : {qty} à {item.unit_price_xof} XOF (en stock le {day})")
+        per = f"/{item.purchase_unit}" if item.purchase_unit else ""
+        print(f"   {name} : {qty} à {item.unit_price_xof} XOF{per} (en stock le {day})")
     if purchase.include_condiments_envelope:
         print("   + kit condiments du bon")
     if old_date == new_date:

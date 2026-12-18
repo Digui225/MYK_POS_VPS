@@ -14,6 +14,19 @@ def _strip(value: object) -> object:
     return value.strip() if isinstance(value, str) else value
 
 
+def _strip_or_none(value: object) -> object:
+    if isinstance(value, str):
+        value = value.strip()
+        return value or None
+    return value
+
+
+PURCHASE_UNIT_DESCRIPTION = (
+    "Unité d'achat sur les bons marché quand elle diffère de l'unité de stock (D27 : Sosso "
+    "acheté au kg, stocké à la pièce) ; null ou vide : même unité que le stock"
+)
+
+
 # --- Articles ----------------------------------------------------------------------------
 
 
@@ -36,6 +49,9 @@ class StockArticleCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120, description="Nom unique de l'article")
     category: StockArticleCategory = Field(description="Famille d'article")
     unit: str = Field(min_length=1, max_length=16, description="Unité : kg, pièce, bouteille…")
+    purchase_unit: str | None = Field(
+        default=None, max_length=16, description=PURCHASE_UNIT_DESCRIPTION
+    )
     out_mode: StockOutMode = Field(
         description="RECIPE : sorties automatiques depuis les ventes (fiche technique) ; "
         "INVENTORY : consommation déduite des inventaires"
@@ -53,6 +69,7 @@ class StockArticleCreate(BaseModel):
     note: str | None = Field(default=None, max_length=255, description="Remarque libre")
 
     _strip_name = field_validator("name", "unit", mode="before")(_strip)
+    _strip_purchase_unit = field_validator("purchase_unit", mode="before")(_strip_or_none)
 
 
 class StockArticleUpdate(BaseModel):
@@ -61,6 +78,9 @@ class StockArticleUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     category: StockArticleCategory | None = None
     unit: str | None = Field(default=None, min_length=1, max_length=16)
+    purchase_unit: str | None = Field(
+        default=None, max_length=16, description=PURCHASE_UNIT_DESCRIPTION
+    )
     out_mode: StockOutMode | None = None
     alert_threshold: Quantity | None = Field(
         default=None, ge=Decimal(0), max_digits=12, decimal_places=3, description="null : pas d'alerte"
@@ -69,6 +89,7 @@ class StockArticleUpdate(BaseModel):
     note: str | None = Field(default=None, max_length=255)
 
     _strip_name = field_validator("name", "unit", mode="before")(_strip)
+    _strip_purchase_unit = field_validator("purchase_unit", mode="before")(_strip_or_none)
 
 
 class StockArticleOut(BaseSchema):
@@ -76,6 +97,7 @@ class StockArticleOut(BaseSchema):
     name: str = Field(description="Nom", examples=["Bœuf"])
     category: StockArticleCategory = Field(description="Famille d'article")
     unit: str = Field(description="Unité", examples=["kg"])
+    purchase_unit: str | None = Field(default=None, description=PURCHASE_UNIT_DESCRIPTION)
     out_mode: StockOutMode = Field(description="RECIPE (fiche technique) ou INVENTORY")
     quantity: float = Field(description="Quantité en stock (peut être négative)")
     avg_cost_xof: float = Field(

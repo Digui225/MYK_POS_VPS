@@ -372,3 +372,122 @@ def test_reception_ligne_par_ligne_sur_deux_jours_puis_cloture(
         db_session, bon["id"], date(2026, 11, 3), user_id="usr-admin-01", reason="Tout reçu mardi"
     )
     assert moves == [{"article": "Brochet", "quantity": "19"}]
+
+
+def test_sosso_achete_au_kg_recu_en_pieces(
+    client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D27 : le Sosso s'achète au kg mais se compte et se vend à la pièce. Le bon est en kg
+    (prix au kg) ; à la réception on saisit les pièces et les kg reçus : le stock entre en
+    pièces, au coût réel d'une pièce (kg reçus × prix au kg ÷ pièces)."""
+    _receive_on(monkeypatch, BON_DATE)
+    caissier = _headers(client, "123456")
+    resp = _headers(client, "654321")
+    brochet = _protein(db_session, "Brochet", 0, 800)
+    sosso = _protein(db_session, "Sosso", 0, 1540)
+
+    # L'unité d'achat se règle sur la fiche article (vide : comme le stock)
+    res = client.patch(f"/api/v1/stock/articles/{sosso}", headers=resp, json={"purchase_unit": " kg "})
+    assert res.status_code == 200, res.text
+    assert (res.json()["unit"], res.json()["purchase_unit"]) == ("pièce", "kg")
+
+    bon = _bon(client, caissier, [(brochet, 10, 800), (sosso, 5, 1500)])
+    lines = {i["article_id"]: i for i in bon["items"]}
+    assert (lines[sosso]["purchase_unit"], lines[sosso]["unit"]) == ("kg", "pièce")
+    assert lines[sosso]["total_price_xof"] == 7500  # 5 kg × 1 500
+    assert lines[brochet]["purchase_unit"] is None
+    items = {aid: line["id"] for aid, line in lines.items()}
+    url = f"/api/v1/production/market-purchases/{bon['id']}"
+    assert client.post(f"{url}/complete", headers=resp).status_code == 200
+
+    # Réception : 6 pièces pour 5,4 kg ; le brochet sans kg, comme avant
+    body = client.post(
+        f"{url}/receive",
+        headers=resp,
+        json={
+            "lines": [
+                {"item_id": items[sosso], "received_quantity": 6, "received_purchase_quantity": 5.4},
+                {"item_id": items[brochet], "received_quantity": 10},
+            ]
+        },
+    ).json()
+    got = {i["article_id"]: i for i in body["items"]}
+    assert (got[sosso]["received_quantity"], got[sosso]["received_purchase_quantity"]) == (6.0, 5.4)
+    assert got[brochet]["received_purchase_quantity"] is None
+    assert _stock(db_session, sosso) == 6
+    entry = (
+        db_session.query(StockMovement)
+        .filter(StockMovement.article_id == sosso, StockMovement.type == "PURCHASE_IN")
+        .one()
+    )
+    assert entry.quantity == 6
+    assert entry.unit_cost_xof == Decimal("1350.00")  # 5,4 × 1 500 ÷ 6
+    db_session.expire_all()
+    assert db_session.get(StockArticle, sosso).avg_cost_xof == Decimal("1350.00")  # type: ignore[union-attr]
+
+    # Correction des kg seuls (motif) : la ligne change, le stock ne bouge pas
+    fix = {
+        "lines": [{"item_id": items[sosso], "received_quantity": 6, "received_purchase_quantity": 6}],
+        "reason": "Pesée refaite",
+    }
+    res = client.post(f"{url}/receive", headers=resp, json=fix)
+    assert res.status_code == 200, res.text
+    assert {i["article_id"]: i for i in res.json()["items"]}[sosso]["received_purchase_quantity"] == 6.0
+    assert _stock(db_session, sosso) == 6
+
+    # Correction des pièces : une de plus, au coût par pièce recalculé (6 kg × 1 500 ÷ 7)
+    fix = {"lines": [{"item_id": items[sosso], "received_quantity": 7}], "reason": "Recompte"}
+    assert client.post(f"{url}/receive", headers=resp, json=fix).status_code == 200
+    assert _stock(db_session, sosso) == 7
+    extra = (
+        db_session.query(StockMovement)
+        .filter(StockMovement.article_id == sosso, StockMovement.type == "PURCHASE_IN")
+        .order_by(StockMovement.created_at.desc())
+        .first()
+    )
+    assert extra is not None and extra.quantity == 1
+    assert extra.unit_cost_xof == Decimal("1285.71")
+    assert "6 → 7" in (extra.reason or "")
+
+    # La matrice compte les achats en pièces
+    matrix = get_weekly_matrix(db_session, date(2026, 10, 27), date(2026, 11, 2))
+    assert {r.article_id: r for r in matrix.rows}[sosso].weekly_purchased_qty == 7.0
+
+    # Retirer l'unité d'achat (vide) : les prochains bons repassent en pièces
+    res = client.patch(f"/api/v1/stock/articles/{sosso}", headers=resp, json={"purchase_unit": ""})
+    assert res.json()["purchase_unit"] is None
+    again = _bon(client, caissier, [(sosso, 4, 1540)])
+    assert again["items"][0]["purchase_unit"] is None
+
+
+def test_sosso_au_kg_recu_sans_poids_prend_les_kg_commandes(
+    client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D27 : sans kg saisis, les kg commandés font le coût ; une ligne non trouvée vaut 0 kg."""
+    _receive_on(monkeypatch, BON_DATE)
+    caissier = _headers(client, "123456")
+    resp = _headers(client, "654321")
+    sosso = _protein(db_session, "Sosso", 0, 1540)
+    loss = _protein(db_session, "Loss", 0, 556)
+    for aid in (sosso, loss):
+        client.patch(f"/api/v1/stock/articles/{aid}", headers=resp, json={"purchase_unit": "kg"})
+    bon = _bon(client, caissier, [(sosso, 4, 1500), (loss, 2, 2000)])
+    items = {i["article_id"]: i["id"] for i in bon["items"]}
+    url = f"/api/v1/production/market-purchases/{bon['id']}"
+    assert client.post(f"{url}/complete", headers=resp).status_code == 200
+
+    body = client.post(
+        f"{url}/receive",
+        headers=resp,
+        json={"lines": [{"item_id": items[sosso], "received_quantity": 5}], "close": True},
+    ).json()
+    assert body["status"] == "COMPLETED"
+    got = {i["article_id"]: i for i in body["items"]}
+    assert got[sosso]["received_purchase_quantity"] == 4.0
+    assert (got[loss]["received_quantity"], got[loss]["received_purchase_quantity"]) == (0.0, 0.0)
+    entry = (
+        db_session.query(StockMovement)
+        .filter(StockMovement.article_id == sosso, StockMovement.type == "PURCHASE_IN")
+        .one()
+    )
+    assert entry.unit_cost_xof == Decimal("1200.00")  # 4 × 1 500 ÷ 5

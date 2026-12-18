@@ -29,6 +29,9 @@ class StockArticle(Base, TimestampMixin):
     name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
     category: Mapped[StockArticleCategory] = mapped_column(String(32), nullable=False)
     unit: Mapped[str] = mapped_column(String(16), nullable=False)
+    # Unité d'achat sur les bons marché quand elle diffère du stock (D27 : Sosso acheté au kg,
+    # stocké et vendu à la pièce) ; nulle : on achète dans l'unité du stock.
+    purchase_unit: Mapped[str | None] = mapped_column(String(16), nullable=True)
     out_mode: Mapped[StockOutMode] = mapped_column(String(32), nullable=False)
     quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3), default=Decimal(0), nullable=False)
     avg_cost_xof: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal(0), nullable=False)  # CMP

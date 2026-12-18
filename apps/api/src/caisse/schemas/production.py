@@ -35,12 +35,24 @@ class MarketPurchaseItemOut(BaseSchema):
     id: str
     article_id: str
     article_name: str
-    unit: str
+    unit: str = Field(description="Unité de stock de l'article (celle de `received_quantity`)")
+    purchase_unit: str | None = Field(
+        None,
+        description=(
+            "Unité d'achat de la ligne (D27), celle de `quantity` et `unit_price_xof` "
+            "(ex. kg pour le Sosso compté à la pièce) ; null : unité de stock"
+        ),
+    )
     quantity: float
     unit_price_xof: int
     total_price_xof: int
     received_quantity: float | None = Field(
-        None, description="Quantité réellement reçue ; null tant que la ligne attend"
+        None,
+        description="Quantité réellement reçue, en unité de stock ; null tant que la ligne attend",
+    )
+    received_purchase_quantity: float | None = Field(
+        None,
+        description="Ligne en unité d'achat (D27) : quantité d'achat réellement reçue (ex. kg)",
     )
     stock_date: date | None = Field(None, description="Jour d'entrée en stock de la ligne")
     received_at: datetime | None = Field(None, description="Réception de la ligne")
@@ -100,7 +112,18 @@ class MarketPurchaseCancel(BaseModel):
 class MarketPurchaseReceiveLine(BaseModel):
     item_id: str = Field(..., description="Ligne du bon")
     received_quantity: float = Field(
-        ..., ge=0, description="Quantité réellement reçue (0 : article non trouvé)"
+        ...,
+        ge=0,
+        description="Quantité réellement reçue, en unité de stock (0 : article non trouvé)",
+    )
+    received_purchase_quantity: float | None = Field(
+        None,
+        ge=0,
+        description=(
+            "Ligne en unité d'achat (D27) : quantité d'achat réellement reçue (ex. kg), qui "
+            "fait le coût de chaque pièce ; absente : la quantité commandée (ou celle déjà "
+            "enregistrée pour une correction). Ignorée pour les autres lignes"
+        ),
     )
 
 

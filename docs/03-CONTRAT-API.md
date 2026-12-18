@@ -505,6 +505,12 @@ Champs ajoutés (rétrocompatibles) : `MarketPurchaseItemOut.received_quantity` 
 
 Champs ajoutés à `MarketPurchaseItemOut` (rétrocompatibles) : `stock_date`, `received_at`, `received_by_user_name` (nuls tant que la ligne attend). Les lignes des bons déjà réceptionnés reprennent la date et l'auteur du bon. `redate-reception` déplace chaque ligne depuis son propre jour vers le nouveau.
 
+**Unité d'achat** (18/12/2026, D27, migration `038`, rétrocompatible) : un article peut s'acheter dans une autre unité que celle du stock (le Sosso s'achète au kg, se compte et se vend à la pièce).
+- `StockArticleOut/Create/Update.purchase_unit` (ex. `"kg"`) ; `null` ou `""` : même unité que le stock.
+- Une ligne de bon créée pour cet article garde `purchase_unit` : `quantity` et `unit_price_xof` sont alors en unité d'achat (kg, F/kg), `unit` reste l'unité de stock. Les anciennes lignes ont `purchase_unit: null`.
+- Réception : `received_quantity` est en unité de stock (pièces) et `received_purchase_quantity` le poids reçu (absent : kg commandés ; `0` si la ligne n'est pas trouvée). Le stock entre en pièces au coût d'une pièce = kg reçus × prix au kg ÷ pièces, donc le coût moyen et la matrice restent par pièce.
+- Correction d'une ligne reçue (motif obligatoire) : pièces et/ou kg. Un changement de pièces est un `PURCHASE_IN` signé au coût par pièce recalculé ; un changement de kg seul est gardé sur la ligne et dans l'audit, sans mouvement de stock.
+
 #### Annulation des bons d'achat marché (D10, 05/11/2026)
 
 `POST /production/market-purchases/{id}/cancel`, corps `{"reason"}` (3 à 200 caractères, 422 sinon) :

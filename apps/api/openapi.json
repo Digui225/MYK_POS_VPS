@@ -13401,7 +13401,20 @@
           },
           "unit": {
             "type": "string",
-            "title": "Unit"
+            "title": "Unit",
+            "description": "Unit\u00e9 de stock de l'article (celle de `received_quantity`)"
+          },
+          "purchase_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Unit",
+            "description": "Unit\u00e9 d'achat de la ligne (D27), celle de `quantity` et `unit_price_xof` (ex. kg pour le Sosso compt\u00e9 \u00e0 la pi\u00e8ce) ; null : unit\u00e9 de stock"
           },
           "quantity": {
             "type": "number",
@@ -13425,7 +13438,19 @@
               }
             ],
             "title": "Received Quantity",
-            "description": "Quantit\u00e9 r\u00e9ellement re\u00e7ue ; null tant que la ligne attend"
+            "description": "Quantit\u00e9 r\u00e9ellement re\u00e7ue, en unit\u00e9 de stock ; null tant que la ligne attend"
+          },
+          "received_purchase_quantity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received Purchase Quantity",
+            "description": "Ligne en unit\u00e9 d'achat (D27) : quantit\u00e9 d'achat r\u00e9ellement re\u00e7ue (ex. kg)"
           },
           "stock_date": {
             "anyOf": [
@@ -13773,7 +13798,20 @@
             "type": "number",
             "minimum": 0.0,
             "title": "Received Quantity",
-            "description": "Quantit\u00e9 r\u00e9ellement re\u00e7ue (0 : article non trouv\u00e9)"
+            "description": "Quantit\u00e9 r\u00e9ellement re\u00e7ue, en unit\u00e9 de stock (0 : article non trouv\u00e9)"
+          },
+          "received_purchase_quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received Purchase Quantity",
+            "description": "Ligne en unit\u00e9 d'achat (D27) : quantit\u00e9 d'achat r\u00e9ellement re\u00e7ue (ex. kg), qui fait le co\u00fbt de chaque pi\u00e8ce ; absente : la quantit\u00e9 command\u00e9e (ou celle d\u00e9j\u00e0 enregistr\u00e9e pour une correction). Ignor\u00e9e pour les autres lignes"
           }
         },
         "type": "object",
@@ -18151,6 +18189,19 @@
             "title": "Unit",
             "description": "Unit\u00e9 : kg, pi\u00e8ce, bouteille\u2026"
           },
+          "purchase_unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Unit",
+            "description": "Unit\u00e9 d'achat sur les bons march\u00e9 quand elle diff\u00e8re de l'unit\u00e9 de stock (D27 : Sosso achet\u00e9 au kg, stock\u00e9 \u00e0 la pi\u00e8ce) ; null ou vide : m\u00eame unit\u00e9 que le stock"
+          },
           "out_mode": {
             "$ref": "#/components/schemas/StockOutMode",
             "description": "RECIPE : sorties automatiques depuis les ventes (fiche technique) ; INVENTORY : consommation d\u00e9duite des inventaires"
@@ -18246,6 +18297,18 @@
             "examples": [
               "kg"
             ]
+          },
+          "purchase_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Unit",
+            "description": "Unit\u00e9 d'achat sur les bons march\u00e9 quand elle diff\u00e8re de l'unit\u00e9 de stock (D27 : Sosso achet\u00e9 au kg, stock\u00e9 \u00e0 la pi\u00e8ce) ; null ou vide : m\u00eame unit\u00e9 que le stock"
           },
           "out_mode": {
             "$ref": "#/components/schemas/StockOutMode",
@@ -18362,6 +18425,19 @@
               }
             ],
             "title": "Unit"
+          },
+          "purchase_unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Unit",
+            "description": "Unit\u00e9 d'achat sur les bons march\u00e9 quand elle diff\u00e8re de l'unit\u00e9 de stock (D27 : Sosso achet\u00e9 au kg, stock\u00e9 \u00e0 la pi\u00e8ce) ; null ou vide : m\u00eame unit\u00e9 que le stock"
           },
           "out_mode": {
             "anyOf": [

@@ -56,6 +56,13 @@ from caisse.services import audit_service, protein_ledger, stock_service
 DAY_NAMES_FR = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"]
 
 
+def _purchase_unit_of(article: StockArticle) -> str | None:
+    """Unité d'achat d'une nouvelle ligne de bon (D27) : celle de l'article si elle diffère de
+    son unité de stock, sinon nulle (on achète dans l'unité du stock)."""
+    unit = (article.purchase_unit or "").strip()
+    return unit if unit and unit != article.unit else None
+
+
 def _format_purchase_out(purchase: MarketPurchaseList) -> MarketPurchaseListOut:
     return MarketPurchaseListOut(
         id=str(purchase.id),
@@ -81,11 +88,17 @@ def _format_purchase_out(purchase: MarketPurchaseList) -> MarketPurchaseListOut:
                 article_id=str(item.article_id),
                 article_name=item.article.name if item.article else "—",
                 unit=item.article.unit if item.article else "—",
+                purchase_unit=item.purchase_unit,
                 quantity=float(item.quantity),
                 unit_price_xof=item.unit_price_xof,
                 total_price_xof=item.total_price_xof,
                 received_quantity=(
                     float(item.received_quantity) if item.received_quantity is not None else None
+                ),
+                received_purchase_quantity=(
+                    float(item.received_purchase_quantity)
+                    if item.received_purchase_quantity is not None
+                    else None
                 ),
                 stock_date=item.stock_date,
                 received_at=item.received_at,
@@ -172,6 +185,7 @@ def create_market_purchase(
             quantity=Decimal(str(item_in.quantity)),
             unit_price_xof=item_in.unit_price_xof,
             total_price_xof=line_total,
+            purchase_unit=_purchase_unit_of(art),
         )
         db.add(item)
 
@@ -275,6 +289,7 @@ def update_market_purchase(
                 quantity=Decimal(str(item_in.quantity)),
                 unit_price_xof=item_in.unit_price_xof,
                 total_price_xof=line_total,
+                purchase_unit=_purchase_unit_of(art),
             )
             db.add(item)
 
@@ -379,6 +394,11 @@ def get_market_purchase_protein_analysis(
         else:
             recommended_qty = 0.0
 
+        if p_item and p_item.purchase_unit:
+            # Ligne en unité d'achat (D27, Sosso au kg) : le stock est en pièces, on ne peut
+            # pas les soustraire des kg demandés
+            recommended_qty = requested_qty
+
         recommended_total = to_xof(recommended_qty * unit_price)
         savings = max(0, line_total - recommended_total)
 
@@ -397,7 +417,7 @@ def get_market_purchase_protein_analysis(
             ProteinComparisonRow(
                 article_id=art_id,
                 article_name=art.name,
-                unit=art.unit,
+                unit=p_item.purchase_unit if p_item and p_item.purchase_unit else art.unit,
                 requested_quantity=requested_qty,
                 unit_price_xof=unit_price,
                 line_total_xof=line_total,
@@ -682,6 +702,24 @@ def _received_qty(item: MarketPurchaseItem) -> Decimal:
     return Decimal(item.received_quantity if item.received_quantity is not None else item.quantity)
 
 
+def _received_weight(item: MarketPurchaseItem) -> Decimal:
+    """Ligne en unité d'achat (D27) : quantité d'achat reçue (kg), la commandée par défaut."""
+    if item.received_purchase_quantity is not None:
+        return Decimal(item.received_purchase_quantity)
+    return Decimal(item.quantity)
+
+
+def _stock_unit_cost(item: MarketPurchaseItem) -> Decimal:
+    """Coût d'une unité de stock entrée par la ligne. Ligne en unité d'achat (D27) : ce qui a
+    été payé (kg reçus × prix au kg) réparti sur les pièces reçues, pour que le coût moyen et
+    la marge de la matrice restent par pièce ; sinon le prix du bon."""
+    price = Decimal(item.unit_price_xof)
+    pieces = Decimal(item.received_quantity or 0)
+    if not item.purchase_unit or pieces <= 0:
+        return price
+    return (_received_weight(item) * price / pieces).quantize(Decimal("0.01"))
+
+
 def receive_market_purchase(
     db: Session,
     purchase_id: str,
@@ -713,20 +751,39 @@ def receive_market_purchase(
     unknown = [line.item_id for line in payload.lines if line.item_id not in items]
     if unknown:
         raise NotFoundError("Ligne de bon introuvable", meta={"item_ids": unknown})
-    targets = {line.item_id: quantize_qty(Decimal(str(line.received_quantity))) for line in payload.lines}
+    # Cible par ligne : quantité en unité de stock, et pour une ligne en unité d'achat (D27)
+    # la quantité d'achat reçue (kg), nulle si elle n'est pas envoyée.
+    targets = {
+        line.item_id: (
+            quantize_qty(Decimal(str(line.received_quantity))),
+            quantize_qty(Decimal(str(line.received_purchase_quantity)))
+            if line.received_purchase_quantity is not None
+            else None,
+        )
+        for line in payload.lines
+    }
 
-    receptions: dict[str, Decimal] = {}
-    corrections: dict[str, tuple[Decimal, Decimal]] = {}
-    for iid, wanted in targets.items():
+    receptions: dict[str, tuple[Decimal, Decimal | None]] = {}
+    corrections: dict[str, tuple[Decimal, Decimal, Decimal | None]] = {}
+    for iid, (wanted, weight) in targets.items():
         item = items[iid]
+        if not item.purchase_unit:
+            weight = None
         if not _line_received(purchase, item):
-            receptions[iid] = wanted
-        elif wanted != _received_qty(item):
-            corrections[iid] = (_received_qty(item), wanted)
+            if item.purchase_unit and weight is None:
+                weight = Decimal(item.quantity) if wanted > 0 else Decimal(0)
+            receptions[iid] = (wanted, weight)
+            continue
+        current = _received_qty(item)
+        if item.purchase_unit and weight is None:
+            weight = _received_weight(item)
+        weight_changed = item.purchase_unit is not None and weight != _received_weight(item)
+        if wanted != current or weight_changed:
+            corrections[iid] = (current, wanted, weight)
     if payload.close:
         for iid, item in items.items():
             if iid not in receptions and not _line_received(purchase, item):
-                receptions[iid] = Decimal(0)
+                receptions[iid] = (Decimal(0), Decimal(0) if item.purchase_unit else None)
     if not receptions and not corrections:
         return _format_purchase_out(purchase)
 
@@ -744,41 +801,54 @@ def receive_market_purchase(
         db, [str(items[iid].article_id) for iid in (*receptions, *corrections)]
     )
     movements: list[dict[str, Any]] = []
-    for iid, qty in receptions.items():
+    for iid, (qty, weight) in receptions.items():
         item = items[iid]
         article = articles[str(item.article_id)]
+        item.received_quantity = qty
+        item.received_purchase_quantity = weight
         if qty != 0:
             _purchase_entry(
                 db,
                 article,
                 qty,
-                Decimal(item.unit_price_xof),
+                _stock_unit_cost(item),
                 business_date=today,
                 user_id=str(user.id),
                 reason=f"Achats marché #{purchase.business_date}",
             )
-        item.received_quantity = qty
         item.stock_date = today
         item.received_at = now
         item.received_by_user_id = str(user.id)
-        movements.append({"article": article.name, "received": str(qty)})
-    for iid, (current, wanted) in corrections.items():
+        line_log: dict[str, Any] = {"article": article.name, "received": str(qty)}
+        if weight is not None:
+            line_log["received_purchase"] = f"{weight} {item.purchase_unit}"
+        movements.append(line_log)
+    for iid, (current, wanted, weight) in corrections.items():
         item = items[iid]
         article = articles[str(item.article_id)]
-        _purchase_entry(
-            db,
-            article,
-            wanted - current,
-            Decimal(item.unit_price_xof),
-            business_date=_line_stock_date(purchase, item),
-            user_id=str(user.id),
-            reason=(
-                f"Correction réception bon du {label} : "
-                f"{_fmt_qty(current)} → {_fmt_qty(wanted)} — {reason}"
-            )[:255],
-        )
+        old_weight = _received_weight(item) if item.purchase_unit else None
         item.received_quantity = wanted
-        movements.append({"article": article.name, "from": str(current), "to": str(wanted)})
+        if weight is not None:
+            item.received_purchase_quantity = weight
+        change = f"{_fmt_qty(current)} → {_fmt_qty(wanted)}"
+        if weight is not None and old_weight is not None and weight != old_weight:
+            change += f" ({_fmt_qty(old_weight)} → {_fmt_qty(weight)} {item.purchase_unit})"
+        if wanted != current:
+            # un changement de poids seul ne bouge pas le stock (le coût moyen reste celui de
+            # la réception) ; il est gardé sur la ligne et dans le journal d'audit
+            _purchase_entry(
+                db,
+                article,
+                wanted - current,
+                _stock_unit_cost(item),
+                business_date=_line_stock_date(purchase, item),
+                user_id=str(user.id),
+                reason=f"Correction réception bon du {label} : {change} — {reason}"[:255],
+            )
+        line_log = {"article": article.name, "from": str(current), "to": str(wanted)}
+        if weight is not None:
+            line_log["purchase_quantity"] = f"{old_weight} → {weight} {item.purchase_unit}"
+        movements.append(line_log)
 
     if receptions and purchase.stock_date is None:
         # première ligne reçue : le kit condiments entre en stock ce jour-là
@@ -843,7 +913,7 @@ def redate_market_reception(
         (
             str(item.article_id),
             _received_qty(item),
-            Decimal(item.unit_price_xof),
+            _stock_unit_cost(item),
             _line_stock_date(purchase, item),
         )
         for item in purchase.items

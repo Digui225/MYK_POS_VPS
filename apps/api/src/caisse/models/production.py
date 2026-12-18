@@ -75,7 +75,7 @@ class MarketPurchaseList(Base, TimestampMixin):
 
 class MarketPurchaseItem(Base, TimestampMixin):
     """Ligne de bon d'achat marché : quantité prévue, prix unitaire au marché et quantité
-    réellement reçue (null tant que le bon n'est pas réceptionné)."""
+    réellement reçue (null tant que la ligne n'est pas réceptionnée)."""
 
     __tablename__ = "market_purchase_items"
     __table_args__ = (
@@ -100,6 +100,14 @@ class MarketPurchaseItem(Base, TimestampMixin):
     unit_price_xof: Mapped[int] = mapped_column(Integer, nullable=False)
     total_price_xof: Mapped[int] = mapped_column(Integer, nullable=False)
     received_quantity: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    # Unité d'achat (D27) : unité de `quantity` et de `unit_price_xof` quand l'article s'achète
+    # autrement qu'il se stocke (Sosso au kg, stocké à la pièce) ; nulle : unité du stock.
+    # `received_quantity` est alors en unité de stock (pièces) et
+    # `received_purchase_quantity` le poids réellement reçu, qui fait le coût.
+    purchase_unit: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    received_purchase_quantity: Mapped[Decimal | None] = mapped_column(
+        Numeric(12, 3), nullable=True
+    )
     # Réception par ligne (D25) : jour d'entrée en stock, date et auteur ; nuls tant que la
     # ligne attend.
     stock_date: Mapped[date | None] = mapped_column(Date, nullable=True)
