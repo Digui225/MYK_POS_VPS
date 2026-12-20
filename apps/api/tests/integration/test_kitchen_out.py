@@ -70,7 +70,7 @@ def test_sortie_cuisine_et_consommation_par_jour(client: TestClient, db_session:
     tomate = _article(client, resp, "Tomate", "kg", True)
     riz = _article(client, resp, "Riz", "kg", True)
     sel = _article(client, resp, "Sel", "sachet", False)
-    huile = _article(client, resp, "Huile", "litre", True)
+    _article(client, resp, "Huile", "litre", True)
     _receive(client, resp, "rec-tomate", tomate, 20, 500)
     _receive(client, resp, "rec-riz", riz, 50, 600)
     _receive(client, resp, "rec-sel", sel, 10, 100)
