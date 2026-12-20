@@ -26,6 +26,7 @@ from caisse.repositories.stock import SALE_TYPES
 
 NON_SALE_OUT_TYPES = (
     StockMovementType.LOSS_OUT,
+    StockMovementType.KITCHEN_OUT,
     StockMovementType.INVENTORY_COUNT,
     StockMovementType.ADJUSTMENT,
 )
@@ -97,7 +98,8 @@ def purchases_by_day(db: Session, date_from: date, date_to: date) -> dict[date, 
 
 
 def non_sale_out_by_day(db: Session, date_from: date, date_to: date) -> dict[date, Decimal]:
-    """Valeur des consommations hors vente (pertes, écarts d'inventaire) par jour ouvrable."""
+    """Valeur des consommations hors vente (pertes, sorties cuisine, écarts d'inventaire) par
+    jour ouvrable."""
     rows = db.execute(
         select(StockMovement.business_date, -_value())
         .where(
@@ -445,3 +447,22 @@ def articles_sold_since(db: Session, since: date) -> set[str]:
         .distinct()
     )
     return {str(aid) for (aid,) in rows}
+
+
+def kitchen_outs(
+    db: Session, date_from: date, date_to: date
+) -> list[tuple[str, date, Decimal, Decimal]]:
+    """Sorties cuisine de la période (D28) : (article, journée, quantité sortie, coût unitaire)."""
+    rows = db.execute(
+        select(
+            StockMovement.article_id,
+            StockMovement.business_date,
+            StockMovement.quantity,
+            StockMovement.unit_cost_xof,
+        ).where(
+            StockMovement.type == StockMovementType.KITCHEN_OUT,
+            StockMovement.business_date >= date_from,
+            StockMovement.business_date <= date_to,
+        )
+    )
+    return [(str(a), d, -Decimal(q), Decimal(c)) for a, d, q, c in rows]

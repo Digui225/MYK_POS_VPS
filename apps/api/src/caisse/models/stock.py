@@ -36,6 +36,11 @@ class StockArticle(Base, TimestampMixin):
     quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3), default=Decimal(0), nullable=False)
     avg_cost_xof: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal(0), nullable=False)  # CMP
     alert_threshold: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    # Consommation suivie par jour (D28) : l'article est proposé dans la sortie cuisine et le
+    # rapport de consommation (tomate, huile, oignon, riz…).
+    track_consumption: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     note: Mapped[str | None] = mapped_column(String(255), nullable=True)
 

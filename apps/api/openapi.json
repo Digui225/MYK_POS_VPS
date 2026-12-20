@@ -3794,6 +3794,183 @@
         }
       }
     },
+    "/api/v1/stock/kitchen-outs": {
+      "post": {
+        "tags": [
+          "Stock"
+        ],
+        "summary": "Sortie cuisine du jour",
+        "description": "Ce que l'\u00e9conome donne \u00e0 la cuisine (tomates, huile, riz\u2026) : chaque ligne\nsort du stock au co\u00fbt moyen, mouvement `KITCHEN_OUT` (D28). Plusieurs sorties la m\u00eame journ\u00e9e\ns'additionnent. \u00c9conome, responsable ou admin.\n\nIdempotent (`Idempotency-Key` obligatoire) : un rejeu renvoie la r\u00e9ponse d'origine en `200`\navec `Idempotent-Replay: true`, sans second mouvement.\n\nWarning `STOCK_NEGATIVE_WARNING` (`meta.article_id`, `meta.quantity`) si un article passe\nsous z\u00e9ro : rien n'est bloqu\u00e9.\n\nErreurs : `404 NOT_FOUND` (`meta.article_ids` : articles inconnus), `409 IDEMPOTENCY_CONFLICT`,\n`422 VALIDATION_ERROR` (article pr\u00e9sent deux fois, quantit\u00e9 \u2264 0\u2026).",
+        "operationId": "kitchen_out_api_v1_stock_kitchen_outs_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Device-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-request-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Request-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cl\u00e9 unique g\u00e9n\u00e9r\u00e9e par le front",
+              "title": "Idempotency-Key"
+            },
+            "description": "Cl\u00e9 unique g\u00e9n\u00e9r\u00e9e par le front"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockKitchenOutCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockOperationOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stock/consumption": {
+      "get": {
+        "tags": [
+          "Stock"
+        ],
+        "summary": "Consommation par jour (sorties cuisine)",
+        "description": "Par article suivi (`track_consumption`) puis par article sorti sans \u00eatre suivi : les\nsorties cuisine de chaque journ\u00e9e, le total et la moyenne par jour de sortie (D28).\nErreur `422 VALIDATION_ERROR` si la p\u00e9riode est invers\u00e9e ou d\u00e9passe 366 jours.",
+        "operationId": "consumption_api_v1_stock_consumption_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "date_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "D\u00e9but (incluse) ; d\u00e9faut : 6 jours avant la fin",
+              "title": "Date From"
+            },
+            "description": "D\u00e9but (incluse) ; d\u00e9faut : 6 jours avant la fin"
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Fin (incluse) ; d\u00e9faut : journ\u00e9e en cours",
+              "title": "Date To"
+            },
+            "description": "Fin (incluse) ; d\u00e9faut : journ\u00e9e en cours"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockConsumptionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stock/losses": {
       "post": {
         "tags": [
@@ -11038,6 +11215,103 @@
           }
         ]
       },
+      "ConsumptionArticle": {
+        "properties": {
+          "article_id": {
+            "type": "string",
+            "title": "Article Id",
+            "description": "Article"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Nom"
+          },
+          "category": {
+            "$ref": "#/components/schemas/StockArticleCategory",
+            "description": "Famille"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit",
+            "description": "Unit\u00e9 de stock"
+          },
+          "track_consumption": {
+            "type": "boolean",
+            "title": "Track Consumption",
+            "description": "Consommation suivie par jour (D28) : article propos\u00e9 dans la sortie cuisine et le rapport de consommation"
+          },
+          "stock_quantity": {
+            "type": "number",
+            "title": "Stock Quantity",
+            "description": "Stock actuel"
+          },
+          "total_quantity": {
+            "type": "number",
+            "title": "Total Quantity",
+            "description": "Quantit\u00e9 sortie sur la p\u00e9riode"
+          },
+          "total_xof": {
+            "type": "integer",
+            "title": "Total Xof",
+            "description": "Valeur sortie sur la p\u00e9riode"
+          },
+          "average_per_day": {
+            "type": "number",
+            "title": "Average Per Day",
+            "description": "Moyenne par jour : quantit\u00e9 de la p\u00e9riode / jours avec une sortie cuisine"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/ConsumptionDay"
+            },
+            "type": "array",
+            "title": "Days",
+            "description": "Sorties par jour (jours sans sortie absents)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "article_id",
+          "name",
+          "category",
+          "unit",
+          "track_consumption",
+          "stock_quantity",
+          "total_quantity",
+          "total_xof",
+          "average_per_day",
+          "days"
+        ],
+        "title": "ConsumptionArticle"
+      },
+      "ConsumptionDay": {
+        "properties": {
+          "business_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Business Date",
+            "description": "Journ\u00e9e"
+          },
+          "quantity": {
+            "type": "number",
+            "title": "Quantity",
+            "description": "Quantit\u00e9 sortie pour la cuisine, unit\u00e9 de stock"
+          },
+          "value_xof": {
+            "type": "integer",
+            "title": "Value Xof",
+            "description": "Valeur au co\u00fbt moyen du moment de la sortie"
+          }
+        },
+        "type": "object",
+        "required": [
+          "business_date",
+          "quantity",
+          "value_xof"
+        ],
+        "title": "ConsumptionDay"
+      },
       "CountLine": {
         "properties": {
           "article_id": {
@@ -13027,6 +13301,35 @@
           "total_ttc_xof"
         ],
         "title": "ItemSalesDetail"
+      },
+      "KitchenOutLine": {
+        "properties": {
+          "article_id": {
+            "type": "string",
+            "title": "Article Id",
+            "description": "Article donn\u00e9 \u00e0 la cuisine"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,9}|(?=[\\d.]{1,13}0*$)\\d{0,9}\\.\\d{0,3}0*$)"
+              }
+            ],
+            "title": "Quantity",
+            "description": "Quantit\u00e9, unit\u00e9 de stock"
+          }
+        },
+        "type": "object",
+        "required": [
+          "article_id",
+          "quantity"
+        ],
+        "title": "KitchenOutLine"
       },
       "LoginRequest": {
         "properties": {
@@ -18238,6 +18541,12 @@
             "title": "Alert Threshold",
             "description": "Seuil d'alerte"
           },
+          "track_consumption": {
+            "type": "boolean",
+            "title": "Track Consumption",
+            "description": "Consommation suivie par jour (D28) : article propos\u00e9 dans la sortie cuisine et le rapport de consommation",
+            "default": false
+          },
           "note": {
             "anyOf": [
               {
@@ -18345,6 +18654,12 @@
             "type": "boolean",
             "title": "Is Low",
             "description": "Stock n\u00e9gatif ou au plus \u00e9gal au seuil"
+          },
+          "track_consumption": {
+            "type": "boolean",
+            "title": "Track Consumption",
+            "description": "Consommation suivie par jour (D28) : article propos\u00e9 dans la sortie cuisine et le rapport de consommation",
+            "default": false
           },
           "is_active": {
             "type": "boolean",
@@ -18466,6 +18781,18 @@
             "title": "Alert Threshold",
             "description": "null : pas d'alerte"
           },
+          "track_consumption": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track Consumption",
+            "description": "Consommation suivie par jour (D28) : article propos\u00e9 dans la sortie cuisine et le rapport de consommation"
+          },
           "is_active": {
             "anyOf": [
               {
@@ -18493,6 +18820,59 @@
         "type": "object",
         "title": "StockArticleUpdate",
         "description": "Champs modifiables ; la quantit\u00e9 et le co\u00fbt ne changent que par un mouvement."
+      },
+      "StockConsumptionOut": {
+        "properties": {
+          "date_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Date From",
+            "description": "D\u00e9but de p\u00e9riode (incluse)"
+          },
+          "date_to": {
+            "type": "string",
+            "format": "date",
+            "title": "Date To",
+            "description": "Fin de p\u00e9riode (incluse)"
+          },
+          "days_count": {
+            "type": "integer",
+            "title": "Days Count",
+            "description": "Jours de la p\u00e9riode avec au moins une sortie cuisine (base de la moyenne)"
+          },
+          "dates": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Dates",
+            "description": "Ces jours, du plus ancien au plus r\u00e9cent"
+          },
+          "total_xof": {
+            "type": "integer",
+            "title": "Total Xof",
+            "description": "Valeur totale sortie sur la p\u00e9riode"
+          },
+          "articles": {
+            "items": {
+              "$ref": "#/components/schemas/ConsumptionArticle"
+            },
+            "type": "array",
+            "title": "Articles",
+            "description": "Articles suivis, puis ceux qui ont eu une sortie sans \u00eatre suivis"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date_from",
+          "date_to",
+          "days_count",
+          "dates",
+          "total_xof",
+          "articles"
+        ],
+        "title": "StockConsumptionOut"
       },
       "StockCountCreate": {
         "properties": {
@@ -18538,6 +18918,65 @@
           "lines"
         ],
         "title": "StockCountCreate"
+      },
+      "StockKitchenOutCreate": {
+        "properties": {
+          "business_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Date",
+            "description": "Journ\u00e9e concern\u00e9e ; d\u00e9faut : journ\u00e9e de la session ouverte"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "Remarque"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/KitchenOutLine"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Lines",
+            "description": "Articles sortis pour la cuisine"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lines"
+        ],
+        "title": "StockKitchenOutCreate",
+        "examples": [
+          {
+            "lines": [
+              {
+                "article_id": "\u2026",
+                "quantity": 3
+              },
+              {
+                "article_id": "\u2026",
+                "quantity": 1.5
+              }
+            ]
+          }
+        ]
       },
       "StockLossCreate": {
         "properties": {
@@ -18705,7 +19144,8 @@
           "LOSS_OUT",
           "ADJUSTMENT",
           "INVENTORY_COUNT",
-          "OPENING"
+          "OPENING",
+          "KITCHEN_OUT"
         ],
         "title": "StockMovementType"
       },
@@ -18876,6 +19316,12 @@
             "type": "number",
             "title": "Loss Quantity",
             "description": "Pertes d\u00e9clar\u00e9es"
+          },
+          "kitchen_out_quantity": {
+            "type": "number",
+            "title": "Kitchen Out Quantity",
+            "description": "Sorties cuisine saisies par l'\u00e9conome (D28)",
+            "default": 0
           },
           "count_adjustment_quantity": {
             "type": "number",

@@ -429,6 +429,26 @@ Statuts possibles de `fiscal_document.status` : `PENDING`, `SUBMITTING`, `CERTIF
 | POST | `/stock/inventory` | R / A | Comptage d'inventaire groupé |
 | GET | `/stock/{product_id}/movements` | R / A | Historique des mouvements de stock |
 
+#### Sortie cuisine et consommation par jour (D28, 20/12/2026)
+
+Le patron veut la consommation quotidienne des produits d'épicerie (tomate, huile, oignon,
+pomme de terre, piment, Maggi, riz, couscous). Ils sont en inventaire direct : rien ne les
+sortait du stock entre deux inventaires. L'économe saisit désormais ce qu'il donne à la cuisine.
+
+| Méthode | Chemin | Rôle | Description |
+|---|---|---|---|
+| POST | `/stock/kitchen-outs` | E / R / A | Sortie cuisine (idempotente) : `lines[{article_id, quantity}]`, `business_date` facultative, `reason` facultatif. Mouvement `KITCHEN_OUT` au coût moyen ; plusieurs sorties le même jour s'additionnent |
+| GET | `/stock/consumption?date_from=&date_to=` | E / R / A | Par article suivi puis par article sorti sans être suivi : sorties par jour, total, moyenne par jour. Défaut : les 7 jours finissant à la journée en cours |
+
+- `StockArticle.track_consumption` : l'article est proposé dans la saisie et le rapport. La
+  migration `039_suivi_conso` coche par leur nom Tomate, Huile, Oignon, Oignon violet, Pomme de
+  terre, Piment, les Maggi (tablette, poulet, crevette, chapelet), Riz et Couscous.
+- Moyenne par jour = quantité de la période / jours avec au moins une sortie cuisine
+  (`days_count`) : un jour fermé ou non saisi ne fait pas baisser la moyenne.
+- La sortie cuisine est une consommation hors vente : elle entre dans le coût de la marge
+  (`non_sale_out`), dans `consumption_xof` du rapport de stock, et dans
+  `kitchen_out_quantity` de chaque ligne de ce rapport.
+
 ### 4.8 Clients entreprise et documents fiscaux
 
 | Méthode | Chemin | Rôle | Description |

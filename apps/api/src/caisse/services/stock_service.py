@@ -35,6 +35,7 @@ from caisse.schemas.stock import (
     StockArticleOut,
     StockArticleUpdate,
     StockCountCreate,
+    StockKitchenOutCreate,
     StockLossCreate,
     StockMovementOut,
     StockOperationOut,
@@ -43,7 +44,7 @@ from caisse.schemas.stock import (
 from caisse.services import audit_service
 
 # champs que `null` ne peut pas effacer
-_REQUIRED_FIELDS = {"name", "category", "unit", "out_mode", "is_active"}
+_REQUIRED_FIELDS = {"name", "category", "unit", "out_mode", "is_active", "track_consumption"}
 
 
 def utcnow() -> datetime:
@@ -68,6 +69,7 @@ def article_out(article: StockArticle) -> StockArticleOut:
             float(article.alert_threshold) if article.alert_threshold is not None else None
         ),
         is_low=stock_rules.is_below_threshold(article.quantity, article.alert_threshold),
+        track_consumption=article.track_consumption,
         is_active=article.is_active,
         note=article.note,
         updated_at=article.updated_at,
@@ -135,6 +137,7 @@ def create_article(
         quantity=Decimal(0),
         avg_cost_xof=body.avg_cost_xof,
         alert_threshold=body.alert_threshold,
+        track_consumption=body.track_consumption,
         is_active=True,
         note=body.note,
     )
@@ -302,7 +305,7 @@ def _run_idempotent(
     *,
     key: str,
     path: str,
-    body: StockReceiptCreate | StockLossCreate | StockCountCreate,
+    body: StockReceiptCreate | StockLossCreate | StockCountCreate | StockKitchenOutCreate,
     user: User,
     operation: Callable[[], StockOperationOut],
 ) -> tuple[StockOperationOut, bool]:
@@ -430,6 +433,56 @@ def declare_loss(
             entity="stock_movement",
             entity_id=str(movements[0].id),
             after={"business_date": str(day), "lines": len(movements)},
+            reason=body.reason,
+        )
+        return _operation_out(movements, articles)
+
+    return _run_idempotent(db, key=key, path=path, body=body, user=user, operation=operation)
+
+
+def kitchen_out(
+    db: Session,
+    body: StockKitchenOutCreate,
+    *,
+    key: str,
+    path: str,
+    user: User,
+    ctx: Any = None,
+) -> tuple[StockOperationOut, bool]:
+    """Sortie cuisine (D28) : ce que l'économe donne à la cuisine pour la journée (tomates,
+    huile, riz…), valorisé au coût moyen. Plusieurs sorties le même jour s'additionnent."""
+
+    def operation() -> StockOperationOut:
+        day = business_day(db, body.business_date)
+        articles = _lock_existing(db, [str(line.article_id) for line in body.lines])
+        movements = [
+            move(
+                db,
+                articles[str(line.article_id)],
+                StockMovementType.KITCHEN_OUT,
+                -line.quantity,
+                unit_cost=articles[str(line.article_id)].avg_cost_xof,
+                business_date=day,
+                user_id=str(user.id),
+                reason=body.reason,
+            )
+            for line in body.lines
+        ]
+        db.flush()
+        audit_service.log(
+            db,
+            "stock.kitchen_out",
+            ctx=ctx,
+            user_id=str(user.id),
+            entity="stock_movement",
+            entity_id=str(movements[0].id),
+            after={
+                "business_date": str(day),
+                "lines": len(movements),
+                "total_xof": sum(
+                    stock_rules.value_xof(-m.quantity, m.unit_cost_xof) for m in movements
+                ),
+            },
             reason=body.reason,
         )
         return _operation_out(movements, articles)

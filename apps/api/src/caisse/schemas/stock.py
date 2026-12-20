@@ -27,6 +27,12 @@ PURCHASE_UNIT_DESCRIPTION = (
 )
 
 
+TRACK_CONSUMPTION_DESCRIPTION = (
+    "Consommation suivie par jour (D28) : article proposé dans la sortie cuisine et le rapport "
+    "de consommation"
+)
+
+
 # --- Articles ----------------------------------------------------------------------------
 
 
@@ -66,6 +72,7 @@ class StockArticleCreate(BaseModel):
     alert_threshold: Quantity | None = Field(
         default=None, ge=Decimal(0), max_digits=12, decimal_places=3, description="Seuil d'alerte"
     )
+    track_consumption: bool = Field(default=False, description=TRACK_CONSUMPTION_DESCRIPTION)
     note: str | None = Field(default=None, max_length=255, description="Remarque libre")
 
     _strip_name = field_validator("name", "unit", mode="before")(_strip)
@@ -85,6 +92,7 @@ class StockArticleUpdate(BaseModel):
     alert_threshold: Quantity | None = Field(
         default=None, ge=Decimal(0), max_digits=12, decimal_places=3, description="null : pas d'alerte"
     )
+    track_consumption: bool | None = Field(default=None, description=TRACK_CONSUMPTION_DESCRIPTION)
     is_active: bool | None = None
     note: str | None = Field(default=None, max_length=255)
 
@@ -106,6 +114,7 @@ class StockArticleOut(BaseSchema):
     value_xof: int = Field(description="Valeur du stock (0 si la quantité est négative)")
     alert_threshold: float | None = Field(description="Seuil d'alerte ; null : aucun")
     is_low: bool = Field(description="Stock négatif ou au plus égal au seuil")
+    track_consumption: bool = Field(default=False, description=TRACK_CONSUMPTION_DESCRIPTION)
     is_active: bool = Field(description="Article utilisé")
     note: str | None = Field(description="Remarque libre")
     updated_at: datetime = Field(description="Dernière modification")
@@ -223,6 +232,33 @@ class StockLossCreate(_Operation):
     lines: list[LossLine] = Field(min_length=1, max_length=100, description="Articles perdus")
 
 
+class KitchenOutLine(BaseModel):
+    article_id: str = Field(description="Article donné à la cuisine")
+    quantity: Quantity = Field(
+        gt=Decimal(0), max_digits=12, decimal_places=3, description="Quantité, unité de stock"
+    )
+
+
+class StockKitchenOutCreate(_Operation):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "lines": [
+                        {"article_id": "…", "quantity": 3},
+                        {"article_id": "…", "quantity": 1.5},
+                    ]
+                }
+            ]
+        }
+    )
+
+    reason: str | None = Field(default=None, max_length=255, description="Remarque")
+    lines: list[KitchenOutLine] = Field(
+        min_length=1, max_length=100, description="Articles sortis pour la cuisine"
+    )
+
+
 class CountLine(BaseModel):
     article_id: str = Field(description="Article compté")
     counted_quantity: Quantity = Field(
@@ -275,3 +311,40 @@ class StockMovementRequest(BaseModel):
     unit_cost_xof: int | None = None
     reason: str
 
+
+
+# --- Consommation par jour (D28) ----------------------------------------------------------
+
+
+class ConsumptionDay(BaseSchema):
+    business_date: date = Field(description="Journée")
+    quantity: float = Field(description="Quantité sortie pour la cuisine, unité de stock")
+    value_xof: int = Field(description="Valeur au coût moyen du moment de la sortie")
+
+
+class ConsumptionArticle(BaseSchema):
+    article_id: str = Field(description="Article")
+    name: str = Field(description="Nom")
+    category: StockArticleCategory = Field(description="Famille")
+    unit: str = Field(description="Unité de stock")
+    track_consumption: bool = Field(description=TRACK_CONSUMPTION_DESCRIPTION)
+    stock_quantity: float = Field(description="Stock actuel")
+    total_quantity: float = Field(description="Quantité sortie sur la période")
+    total_xof: int = Field(description="Valeur sortie sur la période")
+    average_per_day: float = Field(
+        description="Moyenne par jour : quantité de la période / jours avec une sortie cuisine"
+    )
+    days: list[ConsumptionDay] = Field(description="Sorties par jour (jours sans sortie absents)")
+
+
+class StockConsumptionOut(BaseSchema):
+    date_from: date = Field(description="Début de période (incluse)")
+    date_to: date = Field(description="Fin de période (incluse)")
+    days_count: int = Field(
+        description="Jours de la période avec au moins une sortie cuisine (base de la moyenne)"
+    )
+    dates: list[date] = Field(description="Ces jours, du plus ancien au plus récent")
+    total_xof: int = Field(description="Valeur totale sortie sur la période")
+    articles: list[ConsumptionArticle] = Field(
+        description="Articles suivis, puis ceux qui ont eu une sortie sans être suivis"
+    )

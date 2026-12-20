@@ -188,6 +188,9 @@ class StockReportArticle(Schema):
     purchases_xof: int = Field(description="Montant des achats")
     sold_quantity: float = Field(description="Sorties par les ventes (nettes des annulations)")
     loss_quantity: float = Field(description="Pertes déclarées")
+    kitchen_out_quantity: float = Field(
+        default=0, description="Sorties cuisine saisies par l'économe (D28)"
+    )
     count_adjustment_quantity: float = Field(
         description="Écart d'inventaire (+ trouvé en plus, - manquant)"
     )

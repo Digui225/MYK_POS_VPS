@@ -1,9 +1,9 @@
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Path, Query, Request, Response, status
 
-from caisse.core.deps import Ctx, CurrentUser, DbSession, Paging, Responsable
+from caisse.core.deps import Ctx, CurrentUser, DbSession, EconomeOnly, Paging, Responsable
 from caisse.core.idempotency import IdempotencyKey, apply_replay_headers
 from caisse.core.pagination import split
 from caisse.domain.enums import StockArticleCategory, StockMovementType
@@ -16,14 +16,16 @@ from caisse.schemas.stock import (
     StockArticleCreate,
     StockArticleOut,
     StockArticleUpdate,
+    StockConsumptionOut,
     StockCountCreate,
     StockItemResponse,
+    StockKitchenOutCreate,
     StockLossCreate,
     StockMovementOut,
     StockOperationOut,
     StockReceiptCreate,
 )
-from caisse.services import stock_service
+from caisse.services import reporting_service, stock_service
 
 router = APIRouter(tags=["Stock"])
 
@@ -126,6 +128,57 @@ def receive(
     if replayed:
         apply_replay_headers(response)
     return result
+
+
+@router.post(
+    "/stock/kitchen-outs",
+    response_model=StockOperationOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Sortie cuisine du jour",
+    description="""Ce que l'économe donne à la cuisine (tomates, huile, riz…) : chaque ligne
+sort du stock au coût moyen, mouvement `KITCHEN_OUT` (D28). Plusieurs sorties la même journée
+s'additionnent. Économe, responsable ou admin.
+"""
+    + _OPERATION_ERRORS,
+)
+def kitchen_out(
+    body: StockKitchenOutCreate,
+    user: EconomeOnly,
+    db: DbSession,
+    ctx: Ctx,
+    request: Request,
+    response: Response,
+    idempotency_key: IdempotencyKey,
+) -> StockOperationOut:
+    result, replayed = stock_service.kitchen_out(
+        db, body, key=idempotency_key, path=request.url.path, user=user, ctx=ctx
+    )
+    if replayed:
+        apply_replay_headers(response)
+    return result
+
+
+@router.get(
+    "/stock/consumption",
+    response_model=StockConsumptionOut,
+    summary="Consommation par jour (sorties cuisine)",
+)
+def consumption(
+    _: EconomeOnly,
+    db: DbSession,
+    date_from: Annotated[
+        date | None, Query(description="Début (incluse) ; défaut : 6 jours avant la fin")
+    ] = None,
+    date_to: Annotated[
+        date | None, Query(description="Fin (incluse) ; défaut : journée en cours")
+    ] = None,
+) -> StockConsumptionOut:
+    """Par article suivi (`track_consumption`) puis par article sorti sans être suivi : les
+    sorties cuisine de chaque journée, le total et la moyenne par jour de sortie (D28).
+    Erreur `422 VALIDATION_ERROR` si la période est inversée ou dépasse 366 jours."""
+    end = date_to or stock_service.business_day(db)
+    start = date_from or end - timedelta(days=6)
+    return reporting_service.consumption_report(db, start, end)
 
 
 @router.post(

@@ -80,6 +80,7 @@ LEDGER_OPENING = "opening"
 LEDGER_PURCHASES = "purchases"
 LEDGER_SALES = "sales"
 LEDGER_LOSSES = "losses"
+LEDGER_KITCHEN = "kitchen"
 LEDGER_INVENTORY = "inventory"
 LEDGER_CORRECTIONS = "corrections"
 
@@ -91,6 +92,7 @@ def ledger_bucket(movement_type: str, has_order: bool) -> str:
     - entrée d'achat (tous circuits) → achats ;
     - sortie de vente liée à une commande, remise en stock d'une commande → ventes ;
     - perte déclarée → pertes ;
+    - sortie cuisine (D28) → cuisine ;
     - premier comptage d'un article (stock de départ) → ouverture de la période, comme dans
       le rapport de stock ;
     - comptage → écart d'inventaire ;
@@ -102,6 +104,8 @@ def ledger_bucket(movement_type: str, has_order: bool) -> str:
         return LEDGER_SALES if has_order else LEDGER_CORRECTIONS
     if movement_type == "LOSS_OUT":
         return LEDGER_LOSSES
+    if movement_type == "KITCHEN_OUT":
+        return LEDGER_KITCHEN
     if movement_type == "OPENING":
         return LEDGER_OPENING
     if movement_type == "INVENTORY_COUNT":

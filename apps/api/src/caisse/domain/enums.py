@@ -90,6 +90,7 @@ class StockMovementType(StrEnum):
     ADJUSTMENT = "ADJUSTMENT"
     INVENTORY_COUNT = "INVENTORY_COUNT"  # écart constaté au comptage
     OPENING = "OPENING"  # stock de départ : premier comptage d'un article sans mouvement
+    KITCHEN_OUT = "KITCHEN_OUT"  # sortie cuisine du jour, saisie par l'économe (D28)
 
 
 class StockArticleCategory(StrEnum):

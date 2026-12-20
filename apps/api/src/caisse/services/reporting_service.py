@@ -66,6 +66,7 @@ from caisse.schemas.reports import (
     StockWatchResponse,
     TopProductReport,
 )
+from caisse.schemas.stock import ConsumptionArticle, ConsumptionDay, StockConsumptionOut
 
 MAX_DAYS = 366
 _ZERO = Decimal(0)
@@ -312,6 +313,63 @@ def sales_report(db: Session, date_from: date, date_to: date) -> SalesReportOut:
     )
 
 
+def consumption_report(db: Session, date_from: date, date_to: date) -> StockConsumptionOut:
+    """Consommation par jour (D28) : sorties cuisine par article et par journée, total de la
+    période et moyenne par jour. La moyenne divise par les jours où l'économe a saisi au moins
+    une sortie (un jour fermé ou non saisi ne fait pas baisser la moyenne)."""
+    check_period(date_from, date_to)
+    outs = reports_repo.kitchen_outs(db, date_from, date_to)
+    per_day: defaultdict[tuple[str, date], list[Decimal]] = defaultdict(lambda: [_ZERO, _ZERO])
+    for article_id, day, quantity, unit_cost in outs:
+        cell = per_day[(article_id, day)]
+        cell[0] += quantity
+        cell[1] += Decimal(stock_rules.value_xof(quantity, unit_cost))
+    dates = sorted({day for _, day in per_day})
+    moved = {article_id for article_id, _ in per_day}
+    articles = [
+        a
+        for a in stock_repo.list_articles(db, is_active=None)
+        if (a.track_consumption and a.is_active) or a.id in moved
+    ]
+    articles.sort(key=lambda a: (not a.track_consumption, a.name.lower()))
+    rows: list[ConsumptionArticle] = []
+    for a in articles:
+        days = [
+            ConsumptionDay(
+                business_date=day,
+                quantity=float(per_day[(a.id, day)][0]),
+                value_xof=int(per_day[(a.id, day)][1]),
+            )
+            for day in dates
+            if (a.id, day) in per_day
+        ]
+        total_q = sum((per_day[(a.id, d.business_date)][0] for d in days), _ZERO)
+        rows.append(
+            ConsumptionArticle(
+                article_id=str(a.id),
+                name=a.name,
+                category=a.category,
+                unit=a.unit,
+                track_consumption=a.track_consumption,
+                stock_quantity=float(a.quantity),
+                total_quantity=float(total_q),
+                total_xof=sum(d.value_xof for d in days),
+                average_per_day=(
+                    float(stock_rules.quantize_qty(total_q / len(dates))) if dates else 0.0
+                ),
+                days=days,
+            )
+        )
+    return StockConsumptionOut(
+        date_from=date_from,
+        date_to=date_to,
+        days_count=len(dates),
+        dates=dates,
+        total_xof=sum(r.total_xof for r in rows),
+        articles=rows,
+    )
+
+
 def stock_report(db: Session, date_from: date, date_to: date) -> StockReportOut:
     check_period(date_from, date_to)
     period = reports_repo.movements_by_article_type(db, date_from, date_to)
@@ -330,7 +388,8 @@ def stock_report(db: Session, date_from: date, date_to: date) -> StockReportOut:
 
     sale_types = (StockMovementType.SALE_OUT, StockMovementType.RETURN_IN)
     count_types = (StockMovementType.INVENTORY_COUNT, StockMovementType.ADJUSTMENT)
-    out_types = (*sale_types, StockMovementType.LOSS_OUT, *count_types)
+    non_sale_types = (StockMovementType.LOSS_OUT, StockMovementType.KITCHEN_OUT, *count_types)
+    out_types = (*sale_types, *non_sale_types)
     # D6 : les sorties « vente » sans commande sont des corrections, pas des ventes
     orphans = reports_repo.orphan_sales_by_article(db, date_from, date_to)
 
@@ -354,7 +413,7 @@ def stock_report(db: Session, date_from: date, date_to: date) -> StockReportOut:
         current_value = stock_rules.value_xof(max(a.quantity, _ZERO), a.avg_cost_xof)
         is_low = stock_rules.is_below_threshold(a.quantity, a.alert_threshold)
         orphan_q, orphan_v = orphans.get(str(a.id), (_ZERO, _ZERO))
-        non_sale = -value(a.id, StockMovementType.LOSS_OUT, *count_types) - orphan_v
+        non_sale = -value(a.id, *non_sale_types) - orphan_v
 
         totals["stock_value"] += current_value
         totals["purchases"] += purchases
@@ -373,6 +432,7 @@ def stock_report(db: Session, date_from: date, date_to: date) -> StockReportOut:
                 purchases_xof=_xof(purchases),
                 sold_quantity=float(-(qty(a.id, *sale_types) - orphan_q)),
                 loss_quantity=float(-qty(a.id, StockMovementType.LOSS_OUT)),
+                kitchen_out_quantity=float(-qty(a.id, StockMovementType.KITCHEN_OUT)),
                 count_adjustment_quantity=float(qty(a.id, StockMovementType.INVENTORY_COUNT)),
                 correction_quantity=float(qty(a.id, StockMovementType.ADJUSTMENT) + orphan_q),
                 closing_quantity=float(closing),
