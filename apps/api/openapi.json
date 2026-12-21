@@ -11332,6 +11332,23 @@
             ],
             "title": "Counted Quantity",
             "description": "Quantit\u00e9 r\u00e9ellement pr\u00e9sente"
+          },
+          "unit_cost_xof": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,13}0*$)\\d{0,10}\\.\\d{0,2}0*$)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Cost Xof",
+            "description": "Inventaire de d\u00e9part seulement : prix d'une unit\u00e9, devient le co\u00fbt moyen"
           }
         },
         "type": "object",
@@ -18901,6 +18918,12 @@
             ],
             "title": "Reason",
             "description": "Remarque"
+          },
+          "opening": {
+            "type": "boolean",
+            "title": "Opening",
+            "description": "Inventaire de d\u00e9part : la quantit\u00e9 compt\u00e9e remplace le stock comme stock de d\u00e9part (mouvement OPENING), sans \u00e9cart d'inventaire ni perte dans les rapports",
+            "default": false
           },
           "lines": {
             "items": {

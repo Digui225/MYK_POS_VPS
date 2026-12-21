@@ -499,28 +499,37 @@ def count(
     user: User,
     ctx: Any = None,
 ) -> tuple[StockOperationOut, bool]:
-    """Inventaire : le stock devient la quantité comptée ; le mouvement porte l'écart."""
+    """Inventaire : le stock devient la quantité comptée ; le mouvement porte l'écart.
+
+    Inventaire de départ (`opening`) : la quantité comptée remplace le stock comme stock de
+    départ (mouvement OPENING, jamais un écart), et le prix saisi devient le coût moyen."""
 
     def operation() -> StockOperationOut:
         day = business_day(db, body.business_date)
         articles = _lock_existing(db, [str(line.article_id) for line in body.lines])
-        movements = [
-            move(
-                db,
-                articles[str(line.article_id)],
-                (
-                    StockMovementType.INVENTORY_COUNT
-                    if stock_repo.has_movements(db, str(line.article_id))
-                    else StockMovementType.OPENING
-                ),
-                line.counted_quantity - articles[str(line.article_id)].quantity,
-                unit_cost=articles[str(line.article_id)].avg_cost_xof,
-                business_date=day,
-                user_id=str(user.id),
-                reason=body.reason,
+        cmp_before: dict[str, float] = {}
+        movements = []
+        for line in body.lines:
+            article = articles[str(line.article_id)]
+            if body.opening or not stock_repo.has_movements(db, str(line.article_id)):
+                movement_type = StockMovementType.OPENING
+            else:
+                movement_type = StockMovementType.INVENTORY_COUNT
+            if line.unit_cost_xof is not None:
+                cmp_before[str(article.id)] = float(article.avg_cost_xof)
+                article.avg_cost_xof = stock_rules.quantize_cost(line.unit_cost_xof)
+            movements.append(
+                move(
+                    db,
+                    article,
+                    movement_type,
+                    line.counted_quantity - article.quantity,
+                    unit_cost=article.avg_cost_xof,
+                    business_date=day,
+                    user_id=str(user.id),
+                    reason=body.reason,
+                )
             )
-            for line in body.lines
-        ]
         db.flush()
         audit_service.log(
             db,
@@ -531,6 +540,8 @@ def count(
             entity_id=str(movements[0].id),
             after={
                 "business_date": str(day),
+                "opening": body.opening,
+                "cmp_before": cmp_before,
                 "lines": len(movements),
                 "variance_xof": sum(
                     stock_rules.value_xof(m.quantity, m.unit_cost_xof) for m in movements

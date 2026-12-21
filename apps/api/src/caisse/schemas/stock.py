@@ -264,11 +264,31 @@ class CountLine(BaseModel):
     counted_quantity: Quantity = Field(
         ge=Decimal(0), max_digits=12, decimal_places=3, description="Quantité réellement présente"
     )
+    unit_cost_xof: Decimal | None = Field(
+        default=None,
+        ge=Decimal(0),
+        max_digits=12,
+        decimal_places=2,
+        description="Inventaire de départ seulement : prix d'une unité, devient le coût moyen",
+    )
 
 
 class StockCountCreate(_Operation):
     reason: str | None = Field(default=None, max_length=255, description="Remarque")
+    opening: bool = Field(
+        default=False,
+        description=(
+            "Inventaire de départ : la quantité comptée remplace le stock comme stock de départ "
+            "(mouvement OPENING), sans écart d'inventaire ni perte dans les rapports"
+        ),
+    )
     lines: list[CountLine] = Field(min_length=1, max_length=300, description="Comptage")
+
+    @model_validator(mode="after")
+    def _cost_only_when_opening(self) -> Self:
+        if not self.opening and any(line.unit_cost_xof is not None for line in self.lines):
+            raise ValueError("le prix unitaire ne se saisit qu'à l'inventaire de départ")
+        return self
 
 
 # --- Mouvements --------------------------------------------------------------------------

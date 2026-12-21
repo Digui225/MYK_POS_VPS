@@ -429,6 +429,10 @@ Statuts possibles de `fiscal_document.status` : `PENDING`, `SUBMITTING`, `CERTIF
 | POST | `/stock/inventory` | R / A | Comptage d'inventaire groupé |
 | GET | `/stock/{product_id}/movements` | R / A | Historique des mouvements de stock |
 
+#### Inventaire de départ (21/12/2026)
+
+`POST /stock/counts` accepte `opening: true` (Responsable / Admin) : la quantité comptée remplace le stock comme **stock de départ** (mouvement `OPENING`), jamais comme un écart d'inventaire ni une perte dans les rapports. Chaque ligne peut alors porter `unit_cost_xof` : ce prix devient le coût moyen de l'article (ancien CMP gardé dans l'audit `stock.count`). Un `unit_cost_xof` sans `opening` est refusé (422). Sert à repartir d'un comptage propre quand les stocks ont été saisis « en dur ».
+
 #### Sortie cuisine et consommation par jour (D28, 20/12/2026)
 
 Le patron veut la consommation quotidienne des produits d'épicerie (tomate, huile, oignon,
