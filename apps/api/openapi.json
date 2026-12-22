@@ -14648,7 +14648,7 @@
           "kitchen_lines_count": {
             "type": "integer",
             "title": "Kitchen Lines Count",
-            "description": "Lignes parties sur le bon cuisine (boissons exclues)"
+            "description": "Lignes imprim\u00e9es sur le bon cuisine (plats et boissons)"
           },
           "kitchen_ticket_job_id": {
             "anyOf": [

@@ -111,7 +111,7 @@ def test_two_waiters_two_notes_on_one_table(client: TestClient, salle: dict[str,
     assert [o["server_name"] for o in table["active_orders"]] == ["Awa", "Koffi"]
 
 
-def test_dispatch_prints_a_kitchen_ticket_without_drinks(
+def test_dispatch_prints_dishes_then_drinks_on_the_ticket(
     client: TestClient, db_session: Session, salle: dict[str, Any]
 ) -> None:
     note = _open_note(client, salle["koffi"], table_id="tbl-01", guests_count=4)
@@ -129,7 +129,7 @@ def test_dispatch_prints_a_kitchen_ticket_without_drinks(
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["dispatch_no"] == 1
-    assert body["kitchen_lines_count"] == 2
+    assert body["kitchen_lines_count"] == 3
     order = body["order"]
     assert order["dispatch_count"] == 1
     assert order["total_ttc_xof"] == 3500 + 2 * 500 + 3500
@@ -148,8 +148,10 @@ def test_dispatch_prints_a_kitchen_ticket_without_drinks(
     assert "Serveur : KOFFI" in ticket
     assert "1 x FOUFOU BOEUF" in ticket and "> convive 2" in ticket
     assert "1 x PLAT BROCHET" in ticket and "> pour la table" in ticket
-    assert "BISSAP" not in ticket  # les boissons restent à la caisse
-    assert "3 500" in ticket and "TOTAL ENVOI" in ticket and "7 000 F" in ticket  # prix (D18), sans la boisson
+    # les boissons du serveur figurent sous les plats, dans leur section, et comptent dans le total
+    assert ticket.index("PLAT BROCHET") < ticket.index("BOISSONS") < ticket.index("2 x JUS DE BISSAP")
+    assert "> convive 1" in ticket and "1 000" in ticket
+    assert "TOTAL ENVOI" in ticket and "8 000 F" in ticket
     assert jobs[0].open_drawer is False
 
 
@@ -217,16 +219,22 @@ def test_second_dispatch_is_an_addition(
     assert "Total note" in jobs[1].content and "7 000 F" in jobs[1].content
 
 
-def test_drinks_only_dispatch_prints_no_ticket(
+def test_drinks_only_dispatch_prints_a_ticket_with_the_drinks(
     client: TestClient, db_session: Session, salle: dict[str, Any]
 ) -> None:
     note = _open_note(client, salle["koffi"], table_id="tbl-01")
     res = _dispatch(client, salle["koffi"], note["id"], "envoi-boissons", [{"product_id": salle["bissap"], "quantity": 3}])
     assert res.status_code == 200
-    assert res.json()["kitchen_lines_count"] == 0
-    assert res.json()["kitchen_ticket_job_id"] is None
-    assert res.json()["kitchen_ticket_target"] is None
-    assert _kitchen_jobs(db_session, note["id"]) == []
+    assert res.json()["kitchen_lines_count"] == 1
+    jobs = _kitchen_jobs(db_session, note["id"])
+    assert len(jobs) == 1 and jobs[0].id == res.json()["kitchen_ticket_job_id"]
+    assert "BOISSONS" in jobs[0].content and "3 x JUS DE BISSAP" in jobs[0].content
+    assert "Serveur : KOFFI" in jobs[0].content and "1 500 F" in jobs[0].content
+
+    # l'ajout suivant rappelle aussi les boissons déjà envoyées
+    _dispatch(client, salle["koffi"], note["id"], "envoi-plat", [{"product_id": salle["foufou"]}])
+    jobs = _kitchen_jobs(db_session, note["id"])
+    assert "Déjà envoyé" in jobs[1].content and "3 Jus de bissap" in jobs[1].content
 
 
 def test_colleague_can_add_to_a_note_which_keeps_its_waiter(

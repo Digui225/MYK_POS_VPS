@@ -96,7 +96,7 @@ KitchenTicketTarget = Literal["TERMINAL", "COUNTER", "COUNTER_FALLBACK"]
 class OrderDispatchResponse(BaseSchema):
     order: OrderResponse
     dispatch_no: int
-    kitchen_lines_count: int = Field(description="Lignes parties sur le bon cuisine (boissons exclues)")
+    kitchen_lines_count: int = Field(description="Lignes imprimées sur le bon cuisine (plats et boissons)")
     kitchen_ticket_job_id: str | None = Field(None, description="Bon cuisine mis en file d'impression (caisse)")
     kitchen_ticket_target: KitchenTicketTarget | None = Field(
         None,

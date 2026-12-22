@@ -320,28 +320,28 @@ class OrderService:
         user: User,
         device_id: str | None = None,
     ) -> tuple[Order, OrderDispatchResponse]:
-        """Envoi en cuisine : lignes, n° d'envoi et bon cuisine (boissons exclues) dans une
+        """Envoi en cuisine : lignes, n° d'envoi et bon cuisine (plats, puis boissons) dans une
         seule transaction. NE VALIDE PAS : l'appelant enregistre la clé d'idempotence puis valide,
         et diffuse ensuite (broadcast_order_updated)."""
         order = self._get_editable_order(order_id)
         dispatch_no = order.dispatch_count + 1
 
         kitchen_lines: list[KitchenLine] = []
+        drink_lines: list[KitchenLine] = []
         added: list[OrderItem] = []
         for line in payload.items:
             item, kind = self._build_item(order, line, user.id)
             item.dispatch_no = dispatch_no
             added.append(item)
-            if is_kitchen_line(kind):
-                kitchen_lines.append(
-                    KitchenLine(
-                        quantity=item.quantity,
-                        name=item.product_name_snapshot,
-                        note=item.note,
-                        seat=item.seat,
-                        line_total_xof=item.line_total_xof,
-                    )
+            (kitchen_lines if is_kitchen_line(kind) else drink_lines).append(
+                KitchenLine(
+                    quantity=item.quantity,
+                    name=item.product_name_snapshot,
+                    note=item.note,
+                    seat=item.seat,
+                    line_total_xof=item.line_total_xof,
                 )
+            )
 
         self._refresh_totals(order)
         order.dispatch_count = dispatch_no
@@ -352,16 +352,13 @@ class OrderService:
 
         job_id: str | None = None
         ticket_target: KitchenTicketTarget | None = None
-        if kitchen_lines:
+        if kitchen_lines or drink_lines:
             server = order.served_by or (user if user.role == UserRole.SERVEUR else None)
-            # Rappel des plats des envois précédents (encore sur la note), sans prix
+            # Rappel des envois précédents (plats et boissons encore sur la note), sans prix
             earlier = [
                 it
                 for it in order.items
-                if it.removed_at is None
-                and it.dispatch_no is not None
-                and it.dispatch_no < dispatch_no
-                and is_kitchen_line(it.product.category.kind if it.product and it.product.category else None)
+                if it.removed_at is None and it.dispatch_no is not None and it.dispatch_no < dispatch_no
             ]
             earlier.sort(key=lambda it: (it.added_at, it.dispatch_no or 0))
             ticket = KitchenTicket(
@@ -374,6 +371,7 @@ class OrderService:
                 dispatch_no=dispatch_no,
                 sent_at=datetime.now(timezone.utc),
                 lines=tuple(kitchen_lines),
+                drinks=tuple(drink_lines),
                 already_sent=tuple(
                     KitchenLine(quantity=it.quantity, name=it.product_name_snapshot) for it in earlier
                 ),
@@ -394,6 +392,7 @@ class OrderService:
                     {"name": it.product_name_snapshot, "quantity": it.quantity, "seat": it.seat} for it in added
                 ],
                 "kitchen_lines": len(kitchen_lines),
+                "drink_lines": len(drink_lines),
                 "kitchen_ticket_job_id": job_id,
                 "kitchen_ticket_target": ticket_target,
             },
@@ -402,7 +401,7 @@ class OrderService:
         return order, OrderDispatchResponse(
             order=self._to_order_response(order),
             dispatch_no=dispatch_no,
-            kitchen_lines_count=len(kitchen_lines),
+            kitchen_lines_count=len(kitchen_lines) + len(drink_lines),
             kitchen_ticket_job_id=job_id,
             kitchen_ticket_target=ticket_target,
         )

@@ -83,6 +83,29 @@ def test_each_dish_carries_its_price_and_the_dispatch_total() -> None:
     assert "Cde 2026-11-06-0012 - envoi 1" in text
 
 
+def test_drinks_follow_the_dishes_and_count_in_the_total() -> None:
+    text = _plain(
+        _ticket(
+            lines=(KitchenLine(1, "Foufou boeuf", line_total_xof=3500),),
+            drinks=(KitchenLine(2, "Jus de bissap", seat=1, line_total_xof=1000), KitchenLine(1, "Eau 1,5 L", line_total_xof=500)),
+        )
+    )
+    lines = text.splitlines()
+    assert lines.index("BOISSONS") > next(i for i, line in enumerate(lines) if line.startswith("1 x FOUFOU BOEUF"))
+    assert any(line.startswith("2 x JUS DE BISSAP") and line.endswith("1 000") for line in lines)
+    assert "    > convive 1" in lines
+    assert any(line.startswith("TOTAL ENVOI") and line.endswith("5 000 F") for line in lines)
+
+
+def test_drinks_only_ticket() -> None:
+    lines = _plain(_ticket(lines=(), drinks=(KitchenLine(3, "Eau 0,5 L", line_total_xof=900),))).splitlines()
+    assert "BOISSONS" in lines
+    assert any(line.startswith("3 x EAU 0,5 L") for line in lines)
+    assert any(line.startswith("TOTAL ENVOI") and line.endswith("900 F") for line in lines)
+    for line in lines:
+        assert len(line) <= 32
+
+
 def test_addition_recalls_what_was_already_sent() -> None:
     text = _plain(
         _ticket(

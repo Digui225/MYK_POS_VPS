@@ -1,7 +1,9 @@
 """Bon cuisine : quelles lignes partent en cuisine et texte imprimé à la caisse (58 mm).
 
-Les boissons restent à la caisse : une ligne part en cuisine sauf si sa catégorie est
-une boisson (`DRINK`). Une saisie hors menu sans catégorie part en cuisine, par prudence.
+Les plats partent en cuisine ; une ligne est une boisson si sa catégorie est `DRINK` (une
+saisie hors menu sans catégorie compte comme un plat, par prudence). Depuis le 22/12/2026, les
+boissons figurent aussi sur le bon, dans une section « BOISSONS » sous les plats, et comptent
+dans le total de l'envoi : le bon du serveur reprend tout ce qu'il a envoyé.
 
 Depuis D18 (16/11/2026), le bon porte le prix de chaque ligne et le total de l'envoi, et il
 est mis en forme pour être lu de loin : bandeau « CUISINE » en blanc sur noir, lieu en double
@@ -38,7 +40,7 @@ _STYLES = {
 
 
 def is_kitchen_line(category_kind: str | None) -> bool:
-    """Vrai si la ligne doit figurer sur le bon cuisine (tout sauf les boissons)."""
+    """Vrai si la ligne est à préparer en cuisine (tout sauf les boissons)."""
     return category_kind != "DRINK"
 
 
@@ -62,6 +64,8 @@ class KitchenTicket:
     dispatch_no: int
     sent_at: datetime
     lines: tuple[KitchenLine, ...]
+    # Boissons de l'envoi : section « BOISSONS » sous les plats, comptées dans le total
+    drinks: tuple[KitchenLine, ...] = ()
     # Ajout : plats des envois précédents (rappel sans prix) et heure du premier envoi
     already_sent: tuple[KitchenLine, ...] = ()
     first_sent_at: datetime | None = None
@@ -163,19 +167,27 @@ def kitchen_ticket_layout(ticket: KitchenTicket, width: int = 32) -> list[Line]:
     if ticket.dispatch_no > 1:
         lines.append((Segment("*** AJOUT ***".center(width).rstrip(), "bold"),))
 
-    for line in ticket.lines:
-        price = format_xof(line.line_total_xof)
-        name_width = width - len(price) - 1
-        wrapped = _wrap(line.name.upper(), f"{line.quantity} x ", "    ", width, first_width=name_width)
-        lines.append(_row(Segment(wrapped[0], "tall"), Segment(price, "tall"), width))
-        lines.extend((Segment(text, "tall"),) for text in wrapped[1:])
-        seat = _seat_label(line.seat)
-        if seat:
-            lines.append((Segment(f"    > {seat}"),))
-        if line.note:
-            lines.extend((Segment(text),) for text in _wrap(line.note, "    > ", "      ", width))
+    def add_lines(items: tuple[KitchenLine, ...]) -> None:
+        for line in items:
+            price = format_xof(line.line_total_xof)
+            name_width = width - len(price) - 1
+            wrapped = _wrap(line.name.upper(), f"{line.quantity} x ", "    ", width, first_width=name_width)
+            lines.append(_row(Segment(wrapped[0], "tall"), Segment(price, "tall"), width))
+            lines.extend((Segment(text, "tall"),) for text in wrapped[1:])
+            seat = _seat_label(line.seat)
+            if seat:
+                lines.append((Segment(f"    > {seat}"),))
+            if line.note:
+                lines.extend((Segment(text),) for text in _wrap(line.note, "    > ", "      ", width))
+
+    add_lines(ticket.lines)
+    if ticket.drinks:
+        if ticket.lines:
+            lines.append(sep)
+        lines.append((Segment("BOISSONS", "bold"),))
+        add_lines(ticket.drinks)
     lines.append(sep)
-    envoi_total = sum(line.line_total_xof for line in ticket.lines)
+    envoi_total = sum(line.line_total_xof for line in (*ticket.lines, *ticket.drinks))
     lines.append(_row(Segment("TOTAL ENVOI", "tall"), Segment(f"{format_xof(envoi_total)} F", "tall"), width))
 
     if ticket.dispatch_no > 1:
