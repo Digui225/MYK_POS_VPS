@@ -477,3 +477,30 @@ class DailyReportEmailOut(Schema):
     business_date: date = Field(description="Journée du rapport")
     recipients: list[str] = Field(description="Destinataires du mail")
     queued: bool = Field(description="Envoi programmé (parti dans la minute par l'outbox)")
+
+
+class WeeklyBalanceFigures(Schema):
+    revenue_xof: int = Field(description="Chiffre d'affaires (ventes encaissées)")
+    purchases_xof: int = Field(description="Achats : bons marché réceptionnés, montant payé")
+    margin_xof: int = Field(description="Marge = chiffre d'affaires - achats")
+    bank_deposits_xof: int = Field(description="Versements bancaires saisis")
+    disbursements_xof: int = Field(
+        description="Décaissements : argent remis sur les bons marché validés"
+    )
+
+
+class WeeklyBalanceWeek(WeeklyBalanceFigures):
+    index: int = Field(description="Numéro de la semaine dans le mois (1 à 5)")
+    date_from: date = Field(description="Lundi")
+    date_to: date = Field(description="Vendredi")
+
+
+class WeeklyBalanceOut(Schema):
+    month: str = Field(description="Mois (AAAA-MM) ; une semaine appartient au mois de son lundi")
+    date_from: date = Field(description="Premier lundi du mois")
+    date_to: date = Field(description="Dimanche qui suit le dernier lundi du mois")
+    weeks: list[WeeklyBalanceWeek] = Field(description="Semaines du lundi au vendredi")
+    total: WeeklyBalanceFigures = Field(description="Total des semaines")
+    weekend: WeeklyBalanceFigures = Field(
+        description="Samedis et dimanches de la période, comptés dans aucune semaine"
+    )

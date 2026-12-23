@@ -14,7 +14,13 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from caisse.core.errors import ValidationError
-from caisse.domain import server_sales_rules, stock_rules, stock_watch_rules
+from caisse.domain import (
+    market_budget_rules,
+    server_sales_rules,
+    stock_rules,
+    stock_watch_rules,
+    weekly_balance_rules,
+)
 from caisse.domain.enums import (
     CashSessionStatus,
     ServiceMode,
@@ -65,6 +71,9 @@ from caisse.schemas.reports import (
     StockWatchItem,
     StockWatchResponse,
     TopProductReport,
+    WeeklyBalanceFigures,
+    WeeklyBalanceOut,
+    WeeklyBalanceWeek,
 )
 from caisse.schemas.stock import ConsumptionArticle, ConsumptionDay, StockConsumptionOut
 
@@ -1048,4 +1057,68 @@ def protein_yield_report(db: Session, date_from: date, date_to: date) -> Protein
         date_to=date_to,
         totals=totals,
         items=items,
+    )
+
+
+# --- Bilan hebdomadaire (Gestion financière) -----------------------------------------------
+
+
+def _figures(bucket: weekly_balance_rules.Bucket) -> WeeklyBalanceFigures:
+    return WeeklyBalanceFigures(
+        revenue_xof=bucket.revenue_xof,
+        purchases_xof=bucket.purchases_xof,
+        margin_xof=bucket.margin_xof,
+        bank_deposits_xof=bucket.bank_deposits_xof,
+        disbursements_xof=bucket.disbursements_xof,
+    )
+
+
+def _market_purchases_by_day(db: Session, date_from: date, date_to: date) -> dict[date, int]:
+    """Achats des bons marché au jour de réception : montant payé par ligne reçue (poids reçu x
+    prix au kg pour une ligne en unité d'achat, D27) + kit condiments le jour de sa première
+    ligne reçue."""
+    out: defaultdict[date, Decimal] = defaultdict(lambda: _ZERO)
+    for item in reports_repo.market_received_lines(db, date_from, date_to):
+        if item.purchase_unit:
+            paid_qty = Decimal(
+                item.received_purchase_quantity
+                if item.received_purchase_quantity is not None
+                else item.quantity
+            )
+        else:
+            paid_qty = Decimal(item.received_quantity or 0)
+        if item.stock_date is not None:
+            out[item.stock_date] += paid_qty * Decimal(item.unit_price_xof)
+    for day in reports_repo.market_kit_days(db, date_from, date_to):
+        out[day] += Decimal(market_budget_rules.DEFAULT_RESERVE_XOF)
+    return {d: _xof(v) for d, v in out.items()}
+
+
+def weekly_balance(db: Session, month: date) -> WeeklyBalanceOut:
+    """Bilan vente / achat du mois, semaine par semaine (lundi → vendredi)."""
+    start, end = weekly_balance_rules.period_of_month(month)
+    daily = {
+        "revenue_xof": {d: total for d, _, total in reports_repo.sales_by_day(db, start, end)},
+        "purchases_xof": _market_purchases_by_day(db, start, end),
+        "bank_deposits_xof": reports_repo.bank_deposits_by_day(db, start, end),
+        "disbursements_xof": reports_repo.market_disbursements_by_day(
+            db, start, end, market_budget_rules.DEFAULT_RESERVE_XOF
+        ),
+    }
+    weeks, total, weekend = weekly_balance_rules.build(month, daily)
+    return WeeklyBalanceOut(
+        month=month.strftime("%Y-%m"),
+        date_from=start,
+        date_to=end,
+        weeks=[
+            WeeklyBalanceWeek(
+                index=w.index,
+                date_from=w.date_from,
+                date_to=w.date_to,
+                **_figures(w.figures).model_dump(),
+            )
+            for w in weeks
+        ],
+        total=_figures(total),
+        weekend=_figures(weekend),
     )

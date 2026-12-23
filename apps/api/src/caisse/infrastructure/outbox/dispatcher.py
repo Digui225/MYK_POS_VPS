@@ -95,6 +95,17 @@ def dispatch_event(db: Session, event: OutboxEvent) -> bool:
             db.commit()
             return True
 
+        elif event.event_type == "WEEKLY_BALANCE_EMAIL":
+            # Bilan hebdomadaire vente / achat par mail (clôture du vendredi ou envoi manuel)
+            from caisse.services import weekly_balance_mail_service
+
+            weekly_balance_mail_service.send_weekly_balance(db, event.payload)
+            event.status = "COMPLETED"
+            event.processed_at = now
+            event.last_error = None
+            db.commit()
+            return True
+
         else:
             # Type d'événement non reconnu, acquitté
             event.status = "COMPLETED"

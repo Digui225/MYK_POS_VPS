@@ -23,9 +23,16 @@ from caisse.schemas.reports import (
     SalesReportOut,
     ServerSalesPeriodOut,
     StockReportOut,
+    WeeklyBalanceOut,
 )
-from caisse.services import daily_report_mail_service, reporting_service, stock_service
+from caisse.services import (
+    daily_report_mail_service,
+    reporting_service,
+    stock_service,
+    weekly_balance_mail_service,
+)
 from caisse.services.reporting_service import ReportingService
+from caisse.services.weekly_balance_pdf import build_weekly_balance_pdf
 
 router = APIRouter(prefix="/reports", tags=["Tableau de Bord & Rapports"])
 
@@ -169,6 +176,102 @@ def email_daily_sales_report(
                 return DailyReportEmailOut.model_validate(replay)
         raise
     return result
+
+
+@router.get(
+    "/weekly-balance",
+    response_model=WeeklyBalanceOut,
+    summary="Bilan hebdomadaire vente / achat d'un mois (Gestion financière)",
+)
+def weekly_balance_endpoint(
+    _: Responsable,
+    db: DbSession,
+    month: Annotated[
+        str | None,
+        Query(
+            pattern=r"^\d{4}-(0[1-9]|1[0-2])$",
+            description="Mois AAAA-MM ; défaut : mois de la journée en cours",
+        ),
+    ] = None,
+) -> WeeklyBalanceOut:
+    """Semaines du lundi au vendredi (une semaine appartient au mois de son lundi) : chiffre
+    d'affaires, achats (bons marché réceptionnés), marge = CA - achats, versements bancaires,
+    décaissements (argent remis sur les bons marché validés), total, et samedis/dimanches à
+    part."""
+    return reporting_service.weekly_balance(db, _month_start(db, month))
+
+
+_MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
+
+
+def _month_start(db: Session, month: str | None) -> date:
+    if month:
+        year, mon = (int(x) for x in month.split("-"))
+        return date(year, mon, 1)
+    return weekly_balance_mail_service.week_month(stock_service.business_day(db))
+
+
+@router.get(
+    "/weekly-balance/pdf",
+    summary="Bilan hebdomadaire vente / achat d'un mois en PDF",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+def weekly_balance_pdf_endpoint(
+    _: Responsable,
+    db: DbSession,
+    month: Annotated[
+        str | None, Query(pattern=_MONTH_PATTERN, description="Mois AAAA-MM ; défaut : mois en cours")
+    ] = None,
+    focus: Annotated[
+        date | None, Query(description="Un jour de la semaine à mettre en avant")
+    ] = None,
+) -> Response:
+    balance = reporting_service.weekly_balance(db, _month_start(db, month))
+    pdf = build_weekly_balance_pdf(balance, focus=focus)
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="Bilan_Vente_Achat_{balance.month}.pdf"'
+        },
+    )
+
+
+@router.post(
+    "/weekly-balance/email",
+    response_model=DailyReportEmailOut,
+    summary="Envoyer par mail le bilan hebdomadaire d'une semaine",
+)
+def email_weekly_balance(
+    _: Responsable,
+    db: DbSession,
+    business_date: Annotated[
+        date | None, Query(description="Un jour de la semaine du bilan ; défaut : journée en cours")
+    ] = None,
+) -> DailyReportEmailOut:
+    """Programme l'envoi du bilan (PDF du mois, semaine mise en avant) aux destinataires du
+    rapport du jour ; l'outbox l'envoie dans la minute. Il part aussi tout seul à chaque clôture
+    d'un vendredi."""
+    day = business_date or stock_service.business_day(db)
+    if not get_settings().mail_enabled:
+        raise CaisseException(
+            code="MAIL_NOT_CONFIGURED",
+            title="Envoi de mails non configuré",
+            detail="Le relais SMTP n'est pas configuré sur le serveur (SMTP_HOST, SMTP_FROM).",
+            status_code=409,
+        )
+    recipients = daily_report_mail_service.get_recipients(db)
+    if not recipients:
+        raise CaisseException(
+            code="NO_REPORT_RECIPIENTS",
+            title="Aucun destinataire",
+            detail="Ajoutez au moins une adresse dans Administration > Paramètres.",
+            status_code=409,
+        )
+    weekly_balance_mail_service.enqueue_weekly_balance(db, day, trigger="MANUAL")
+    db.commit()
+    return DailyReportEmailOut(business_date=day, recipients=recipients, queued=True)
 
 
 @router.get("/stock", response_model=StockReportOut, summary="Tableau du stock et valorisation")

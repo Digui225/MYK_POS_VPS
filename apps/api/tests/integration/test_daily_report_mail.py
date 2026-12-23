@@ -42,7 +42,7 @@ def _set_recipients(client: TestClient, emails: list[str]) -> Any:
     return client.put("/api/v1/settings", headers=admin, json={"report_email_recipients": emails})
 
 
-def _sell_and_close(client: TestClient) -> tuple[str, int]:
+def _sell_and_close(client: TestClient, day: str = "2026-11-12") -> tuple[str, int]:
     """Ouvre la caisse, vend un plat de 8 000 XOF payé en espèces, clôture ; (session, n° de Z)."""
     resp = _headers(client, "654321")
     cat_id = client.post(
@@ -58,7 +58,7 @@ def _sell_and_close(client: TestClient) -> tuple[str, int]:
     session_id = client.post(
         "/api/v1/cash-sessions",
         headers={**cashier, "Idempotency-Key": "mail-sess-open"},
-        json={"cash_register_id": "reg-01", "opening_float_xof": 0, "business_date": "2026-11-12"},
+        json={"cash_register_id": "reg-01", "opening_float_xof": 0, "business_date": day},
     ).json()["id"]
     order = client.post(
         "/api/v1/orders", headers=cashier, json={"table_id": "tbl-01", "guests_count": 1}
@@ -134,6 +134,10 @@ def test_closing_sends_the_daily_report_pdf(
     assert pdf.filename == "Rapport_Ventes_2026-11-12.pdf"
     assert pdf.content.startswith(b"%PDF")
     assert _report_events(db_session)[0].status == "COMPLETED"
+    # un jeudi : pas de bilan hebdomadaire
+    assert not db_session.query(OutboxEvent).filter(
+        OutboxEvent.event_type == "WEEKLY_BALANCE_EMAIL"
+    ).count()
 
 
 def test_no_mail_without_recipients_or_smtp(

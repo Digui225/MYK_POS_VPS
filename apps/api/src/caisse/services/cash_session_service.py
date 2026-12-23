@@ -427,6 +427,17 @@ class CashSessionService:
         except Exception as e:
             logger.error("Envoi du rapport de clôture non programmé : %s", e, exc_info=True)
 
+        # Vendredi : bilan hebdomadaire vente / achat par mail (Gestion financière)
+        try:
+            from caisse.services import weekly_balance_mail_service
+
+            if session.business_date.weekday() == weekly_balance_mail_service.FRIDAY:
+                weekly_balance_mail_service.enqueue_weekly_balance(
+                    self.db, session.business_date, trigger="CLOSING"
+                )
+        except Exception as e:
+            logger.error("Envoi du bilan hebdomadaire non programmé : %s", e, exc_info=True)
+
         self.audit.log(
             action="SESSION_CLOSED",
             entity="CASH_SESSION",

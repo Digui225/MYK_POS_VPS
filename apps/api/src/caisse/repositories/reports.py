@@ -16,9 +16,10 @@ from caisse.domain.enums import (
     StockOutMode,
 )
 from caisse.models.cash_session import CashRegister, CashSession
-from caisse.models.finance import CashRegularization
+from caisse.models.finance import BankDeposit, CashRegularization
 from caisse.models.order import Order, OrderItem
 from caisse.models.payment import Payment
+from caisse.models.production import MarketPurchaseItem, MarketPurchaseList
 from caisse.models.stock import StockArticle, StockMovement
 from caisse.models.table import RestaurantTable
 from caisse.models.user import User
@@ -483,3 +484,70 @@ def kitchen_out_day(db: Session, article_id: str, day: date) -> tuple[Decimal, D
         quantity -= Decimal(q)
         value -= Decimal(q) * Decimal(c)
     return quantity, value
+
+
+# --- Bilan hebdomadaire (Gestion financière) -----------------------------------------------
+
+
+def bank_deposits_by_day(db: Session, date_from: date, date_to: date) -> dict[date, int]:
+    """Versements bancaires saisis, par journée."""
+    rows = db.execute(
+        select(BankDeposit.business_date, func.sum(BankDeposit.amount_xof))
+        .where(BankDeposit.business_date >= date_from, BankDeposit.business_date <= date_to)
+        .group_by(BankDeposit.business_date)
+    )
+    return {d: int(total or 0) for d, total in rows}
+
+
+def market_disbursements_by_day(
+    db: Session, date_from: date, date_to: date, condiments_xof: int
+) -> dict[date, int]:
+    """Argent remis sur les bons marché validés (budget + enveloppe condiments), au jour du bon."""
+    rows = db.execute(
+        select(
+            MarketPurchaseList.business_date,
+            MarketPurchaseList.total_budget_xof,
+            MarketPurchaseList.include_condiments_envelope,
+        ).where(
+            MarketPurchaseList.status.in_(("VALIDATED", "COMPLETED")),
+            MarketPurchaseList.business_date >= date_from,
+            MarketPurchaseList.business_date <= date_to,
+        )
+    )
+    out: dict[date, int] = {}
+    for day, budget, envelope in rows:
+        out[day] = out.get(day, 0) + int(budget or 0) + (condiments_xof if envelope else 0)
+    return out
+
+
+def market_received_lines(
+    db: Session, date_from: date, date_to: date
+) -> list[MarketPurchaseItem]:
+    """Lignes de bons marché (non annulés) réceptionnées sur la période."""
+    return list(
+        db.scalars(
+            select(MarketPurchaseItem)
+            .join(MarketPurchaseList, MarketPurchaseList.id == MarketPurchaseItem.purchase_list_id)
+            .where(
+                MarketPurchaseList.status != "CANCELLED",
+                MarketPurchaseItem.received_quantity.is_not(None),
+                MarketPurchaseItem.stock_date >= date_from,
+                MarketPurchaseItem.stock_date <= date_to,
+            )
+        )
+    )
+
+
+def market_kit_days(db: Session, date_from: date, date_to: date) -> list[date]:
+    """Jour d'entrée du kit condiments de chaque bon qui l'inclut : sa première ligne reçue."""
+    rows = db.execute(
+        select(func.min(MarketPurchaseItem.stock_date))
+        .join(MarketPurchaseList, MarketPurchaseList.id == MarketPurchaseItem.purchase_list_id)
+        .where(
+            MarketPurchaseList.status != "CANCELLED",
+            MarketPurchaseList.include_condiments_envelope.is_(True),
+            MarketPurchaseItem.stock_date.is_not(None),
+        )
+        .group_by(MarketPurchaseList.id)
+    )
+    return [d for (d,) in rows if d is not None and date_from <= d <= date_to]
