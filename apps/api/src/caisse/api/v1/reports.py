@@ -24,6 +24,7 @@ from caisse.schemas.reports import (
     ServerSalesPeriodOut,
     StockReportOut,
     WeeklyBalanceOut,
+    WeeklyTrendOut,
 )
 from caisse.services import (
     daily_report_mail_service,
@@ -209,6 +210,26 @@ def _month_start(db: Session, month: str | None) -> date:
         year, mon = (int(x) for x in month.split("-"))
         return date(year, mon, 1)
     return weekly_balance_mail_service.week_month(stock_service.business_day(db))
+
+
+@router.get(
+    "/weekly-balance/trend",
+    response_model=WeeklyTrendOut,
+    summary="Évolution des semaines sur 6 mois (Gestion financière)",
+)
+def weekly_trend_endpoint(
+    _: Responsable,
+    db: DbSession,
+    month: Annotated[
+        str | None,
+        Query(pattern=_MONTH_PATTERN, description="Dernier mois AAAA-MM ; défaut : mois en cours"),
+    ] = None,
+) -> WeeklyTrendOut:
+    """Mêmes semaines et mêmes chiffres que le bilan hebdomadaire, sur les 6 mois qui finissent
+    par `month`."""
+    return reporting_service.weekly_trend(
+        db, _month_start(db, month), stock_service.business_day(db)
+    )
 
 
 @router.get(

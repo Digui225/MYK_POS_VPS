@@ -73,6 +73,7 @@ from caisse.schemas.reports import (
     WeeklyBalanceFigures,
     WeeklyBalanceOut,
     WeeklyBalanceWeek,
+    WeeklyTrendOut,
 )
 from caisse.schemas.stock import ConsumptionArticle, ConsumptionDay, StockConsumptionOut
 
@@ -1093,29 +1094,42 @@ def _market_purchases_by_day(db: Session, date_from: date, date_to: date) -> dic
     return {d: _xof(v) for d, v in out.items()}
 
 
-def weekly_balance(db: Session, month: date) -> WeeklyBalanceOut:
-    """Bilan vente / achat du mois, semaine par semaine (lundi → vendredi)."""
-    start, end = weekly_balance_rules.period_of_month(month)
-    daily = {
+def _weekly_daily(db: Session, start: date, end: date) -> dict[str, dict[date, int]]:
+    return {
         "revenue_xof": {d: total for d, _, total in reports_repo.sales_by_day(db, start, end)},
         "purchases_xof": _market_purchases_by_day(db, start, end),
         "bank_deposits_xof": reports_repo.bank_deposits_by_day(db, start, end),
         "disbursements_xof": reports_repo.market_disbursements_by_day(db, start, end),
     }
-    weeks, total, weekend = weekly_balance_rules.build(month, daily)
+
+
+def _weeks_out(weeks: list[weekly_balance_rules.Week]) -> list[WeeklyBalanceWeek]:
+    return [
+        WeeklyBalanceWeek(
+            index=w.index,
+            date_from=w.date_from,
+            date_to=w.date_to,
+            **_figures(w.figures).model_dump(),
+        )
+        for w in weeks
+    ]
+
+
+def weekly_trend(db: Session, month: date, today: date) -> WeeklyTrendOut:
+    """Semaines des 6 mois qui finissent par `month`, jusqu'à celle d'aujourd'hui."""
+    daily = _weekly_daily(db, *weekly_balance_rules.trend_period(month))
+    return WeeklyTrendOut(weeks=_weeks_out(weekly_balance_rules.build_trend(month, today, daily)))
+
+
+def weekly_balance(db: Session, month: date) -> WeeklyBalanceOut:
+    """Bilan vente / achat du mois, semaine par semaine (lundi → vendredi)."""
+    start, end = weekly_balance_rules.period_of_month(month)
+    weeks, total, weekend = weekly_balance_rules.build(month, _weekly_daily(db, start, end))
     return WeeklyBalanceOut(
         month=month.strftime("%Y-%m"),
         date_from=start,
         date_to=end,
-        weeks=[
-            WeeklyBalanceWeek(
-                index=w.index,
-                date_from=w.date_from,
-                date_to=w.date_to,
-                **_figures(w.figures).model_dump(),
-            )
-            for w in weeks
-        ],
+        weeks=_weeks_out(weeks),
         total=_figures(total),
         weekend=_figures(weekend),
     )

@@ -38,3 +38,30 @@ def test_repartition_semaines_et_week_end() -> None:
     assert (weeks[3].date_from, weeks[3].date_to) == (date(2026, 12, 28), date(2027, 1, 1))
     assert total.revenue_xof == 450 and total.margin_xof == 250
     assert weekend.revenue_xof == 7
+
+
+def test_evolution_periode_de_6_mois() -> None:
+    # Juillet → décembre 2026, puis passage d'année.
+    assert rules.trend_period(date(2026, 12, 1)) == (date(2026, 7, 6), date(2027, 1, 3))
+    assert rules.trend_period(date(2027, 1, 1))[0] == date(2026, 8, 3)
+    assert rules.trend_period(date(2027, 5, 1))[0] == date(2026, 12, 7)
+
+
+def test_evolution_de_la_premiere_donnee_a_la_semaine_en_cours() -> None:
+    daily = {
+        "revenue_xof": {
+            date(2026, 11, 25): 100,
+            date(2026, 11, 28): 7,  # samedi : dans aucune semaine
+            date(2026, 12, 8): 300,
+        },
+        "purchases_xof": {date(2026, 12, 9): 50},
+    }
+    weeks = rules.build_trend(date(2026, 12, 1), date(2026, 12, 16), daily)
+    assert [(w.date_from, w.index, w.figures.revenue_xof) for w in weeks] == [
+        (date(2026, 11, 23), 4, 100),
+        (date(2026, 11, 30), 5, 0),  # semaine vide au milieu : gardée
+        (date(2026, 12, 7), 1, 300),
+        (date(2026, 12, 14), 2, 0),  # semaine en cours ; les suivantes sont absentes
+    ]
+    assert weeks[2].figures.margin_xof == 250
+    assert rules.build_trend(date(2026, 12, 1), date(2026, 12, 16), {}) == []

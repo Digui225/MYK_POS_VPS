@@ -17,7 +17,11 @@ from caisse.models.production import MarketPurchaseItem, MarketPurchaseList
 from caisse.models.stock import StockArticle
 from caisse.models.user import User
 from caisse.repositories import reports as reports_repo
-from caisse.services import daily_report_mail_service, weekly_balance_mail_service
+from caisse.services import (
+    daily_report_mail_service,
+    stock_service,
+    weekly_balance_mail_service,
+)
 from tests.integration.test_daily_report_mail import _sell_and_close, _set_recipients
 
 URL = "/api/v1/reports/weekly-balance"
@@ -209,3 +213,19 @@ def test_envoi_manuel_du_bilan(
         .count()
         == 1
     )
+
+
+def test_evolution_sur_6_mois(
+    client: TestClient, decembre: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(stock_service, "business_day", lambda db: date(2026, 12, 16))
+    resp = _headers(client, "654321")
+    # Vu de février : la période part de septembre, mais rien n'existe avant le 7 décembre et
+    # les semaines à venir ne sont pas rendues.
+    res = client.get(f"{URL}/trend", headers=resp, params={"month": "2027-02"})
+    assert res.status_code == 200, res.text
+    weeks = res.json()["weeks"]
+    assert [w["date_from"] for w in weeks] == ["2026-12-07", "2026-12-14"]
+    mois = client.get(URL, headers=resp, params={"month": "2026-12"}).json()
+    assert weeks == mois["weeks"][:2]
+    assert client.get(f"{URL}/trend", headers=_headers(client, "123456")).status_code == 403

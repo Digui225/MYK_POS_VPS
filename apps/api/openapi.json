@@ -4987,6 +4987,64 @@
         }
       }
     },
+    "/api/v1/reports/weekly-balance/trend": {
+      "get": {
+        "tags": [
+          "Tableau de Bord & Rapports"
+        ],
+        "summary": "\u00c9volution des semaines sur 6 mois (Gestion financi\u00e8re)",
+        "description": "M\u00eames semaines et m\u00eames chiffres que le bilan hebdomadaire, sur les 6 mois qui finissent\npar `month`.",
+        "operationId": "weekly_trend_endpoint_api_v1_reports_weekly_balance_trend_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Dernier mois AAAA-MM ; d\u00e9faut : mois en cours",
+              "title": "Month"
+            },
+            "description": "Dernier mois AAAA-MM ; d\u00e9faut : mois en cours"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeeklyTrendOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/reports/weekly-balance/pdf": {
       "get": {
         "tags": [
@@ -21622,6 +21680,23 @@
           "total_financial_impact_xof"
         ],
         "title": "WeeklyProductRow"
+      },
+      "WeeklyTrendOut": {
+        "properties": {
+          "weeks": {
+            "items": {
+              "$ref": "#/components/schemas/WeeklyBalanceWeek"
+            },
+            "type": "array",
+            "title": "Weeks",
+            "description": "Semaines successives, de la premi\u00e8re avec une vente ou un achat \u00e0 celle en cours"
+          }
+        },
+        "type": "object",
+        "required": [
+          "weeks"
+        ],
+        "title": "WeeklyTrendOut"
       },
       "XReportResponse": {
         "properties": {

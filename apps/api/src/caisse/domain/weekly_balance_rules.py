@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 FIGURES = ("revenue_xof", "purchases_xof", "bank_deposits_xof", "disbursements_xof")
+TREND_MONTHS = 6
 
 
 @dataclass
@@ -64,27 +65,55 @@ def period_of_month(month: date) -> tuple[date, date]:
     return mondays[0], mondays[-1] + timedelta(days=6)
 
 
-def build(
-    month: date, daily: dict[str, dict[date, int]]
-) -> tuple[list[Week], Bucket, Bucket]:
-    """`daily[figure][jour]` → (semaines, total des semaines, hors semaine = samedis et
-    dimanches de la période)."""
-    weeks = [
-        Week(index=i + 1, date_from=m, date_to=m + timedelta(days=4))
-        for i, m in enumerate(mondays_of_month(month))
-    ]
-    start, end = period_of_month(month)
-    total = Bucket()
+def _week(monday: date) -> Week:
+    return Week(
+        index=(monday.day - 1) // 7 + 1, date_from=monday, date_to=monday + timedelta(days=4)
+    )
+
+
+def _fill(weeks: list[Week], daily: dict[str, dict[date, int]]) -> Bucket:
+    """Range chaque jour dans sa semaine (semaines consécutives) ; renvoie les samedis et
+    dimanches, qui ne sont dans aucune semaine."""
+    start, end = weeks[0].date_from, weeks[-1].date_from + timedelta(days=6)
     weekend = Bucket()
     for name in FIGURES:
         for day, amount in daily.get(name, {}).items():
             if not start <= day <= end:
                 continue
-            if day.weekday() >= 5:
-                setattr(weekend, name, getattr(weekend, name) + amount)
-                continue
-            week = weeks[(day - start).days // 7]
-            setattr(week.figures, name, getattr(week.figures, name) + amount)
+            target = weekend if day.weekday() >= 5 else weeks[(day - start).days // 7].figures
+            setattr(target, name, getattr(target, name) + amount)
+    return weekend
+
+
+def build(
+    month: date, daily: dict[str, dict[date, int]]
+) -> tuple[list[Week], Bucket, Bucket]:
+    """`daily[figure][jour]` → (semaines, total des semaines, hors semaine = samedis et
+    dimanches de la période)."""
+    weeks = [_week(monday) for monday in mondays_of_month(month)]
+    weekend = _fill(weeks, daily)
+    total = Bucket()
     for week in weeks:
         total.add(week.figures)
     return weeks, total, weekend
+
+
+def trend_period(month: date, months: int = TREND_MONTHS) -> tuple[date, date]:
+    """Les `months` mois qui finissent par `month`, en semaines entières."""
+    index = month.year * 12 + month.month - months  # mois de départ, compté depuis l'an 0
+    first = date(index // 12, index % 12 + 1, 1)
+    return period_of_month(first)[0], period_of_month(month)[1]
+
+
+def build_trend(
+    month: date, today: date, daily: dict[str, dict[date, int]], months: int = TREND_MONTHS
+) -> list[Week]:
+    """Semaines successives jusqu'à celle d'aujourd'hui, à partir de la première qui a une vente
+    ou un achat (avant, l'application n'était pas utilisée : ce ne sont pas de vrais zéros)."""
+    start, end = trend_period(month, months)
+    weeks = [_week(start + timedelta(days=d)) for d in range(0, (end - start).days, 7)]
+    _fill(weeks, daily)
+    weeks = [w for w in weeks if w.date_from <= today]
+    while weeks and not (weeks[0].figures.revenue_xof or weeks[0].figures.purchases_xof):
+        weeks.pop(0)
+    return weeks

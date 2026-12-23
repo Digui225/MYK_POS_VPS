@@ -504,3 +504,10 @@ class WeeklyBalanceOut(Schema):
     weekend: WeeklyBalanceFigures = Field(
         description="Samedis et dimanches de la période, comptés dans aucune semaine"
     )
+
+
+class WeeklyTrendOut(Schema):
+    weeks: list[WeeklyBalanceWeek] = Field(
+        description="Semaines successives, de la première avec une vente ou un achat à celle en "
+        "cours"
+    )
