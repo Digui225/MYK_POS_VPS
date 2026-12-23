@@ -63,6 +63,28 @@ def _purchase_unit_of(article: StockArticle) -> str | None:
     return unit if unit and unit != article.unit else None
 
 
+CONDIMENTS_EDITORS = ("RESPONSABLE", "ADMIN")
+
+
+def _require_condiments_editor(user: User) -> None:
+    """Le montant de l'enveloppe condiments est réservé au Responsable / Admin (l'économe ne le
+    voit pas)."""
+    if user.role not in CONDIMENTS_EDITORS:
+        raise CaisseException(
+            code="CONDIMENTS_AMOUNT_FORBIDDEN",
+            title="Modification refusée",
+            detail="Seul un responsable ou un admin peut changer le montant des condiments.",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+
+
+def for_user(out: MarketPurchaseListOut, user: User) -> MarketPurchaseListOut:
+    """Masque le montant des condiments à qui n'est ni responsable ni admin."""
+    if user.role in CONDIMENTS_EDITORS:
+        return out
+    return out.model_copy(update={"condiments_amount_xof": None})
+
+
 def _format_purchase_out(purchase: MarketPurchaseList) -> MarketPurchaseListOut:
     return MarketPurchaseListOut(
         id=str(purchase.id),
@@ -75,6 +97,7 @@ def _format_purchase_out(purchase: MarketPurchaseList) -> MarketPurchaseListOut:
         total_budget_xof=purchase.total_budget_xof,
         notes=purchase.notes,
         include_condiments_envelope=getattr(purchase, "include_condiments_envelope", False),
+        condiments_amount_xof=purchase.condiments_amount_xof,
         created_at=purchase.created_at,
         received_at=purchase.received_at,
         stock_date=purchase.stock_date,
@@ -115,6 +138,13 @@ def create_market_purchase(
     """Crée une nouvelle liste d'achats prévisionnels pour le marché.
     Si un article n'existe pas encore en base (nouvel article de l'économe ou protéine prioritaire),
     il est créé automatiquement en stock."""
+    from caisse.domain.market_budget_rules import get_market_budget_limits
+
+    if data.condiments_amount_xof is not None:
+        _require_condiments_editor(user)
+        condiments_amount = data.condiments_amount_xof
+    else:
+        condiments_amount = get_market_budget_limits(db)[2]
     purchase = MarketPurchaseList(
         business_date=data.business_date,
         status="DRAFT",
@@ -122,6 +152,7 @@ def create_market_purchase(
         notes=data.notes,
         total_budget_xof=0,
         include_condiments_envelope=data.include_condiments_envelope,
+        condiments_amount_xof=condiments_amount,
     )
     db.add(purchase)
     db.flush()
@@ -297,6 +328,10 @@ def update_market_purchase(
 
     if payload.include_condiments_envelope is not None:
         purchase.include_condiments_envelope = payload.include_condiments_envelope
+
+    if payload.condiments_amount_xof is not None:
+        _require_condiments_editor(user)
+        purchase.condiments_amount_xof = payload.condiments_amount_xof
 
     if payload.notes is not None:
         purchase.notes = payload.notes
@@ -496,10 +531,10 @@ def complete_market_purchase(
     purchase.status = PURCHASE_VALIDATED
     purchase.validated_by_user_id = validator_user.id
 
-    from caisse.domain.market_budget_rules import DEFAULT_RESERVE_XOF
-
     # Déduction optionnelle du tiroir-caisse
-    condiments_xof = DEFAULT_RESERVE_XOF if purchase.include_condiments_envelope else 0
+    condiments_xof = (
+        purchase.condiments_amount_xof if purchase.include_condiments_envelope else 0
+    )
     total_disbursement_xof = purchase.total_budget_xof + condiments_xof
     if deduct_from_cash_session and total_disbursement_xof > 0:
         open_session = (
@@ -510,7 +545,7 @@ def complete_market_purchase(
         )
         session_id = open_session.id if open_session else None
         reason_label = (
-            f"[MARCHE_HEBDO] Achats marché {purchase.business_date} (Protéines {purchase.total_budget_xof:,} + Condiments {DEFAULT_RESERVE_XOF:,} XOF)"
+            f"[MARCHE_HEBDO] Achats marché {purchase.business_date} (Protéines {purchase.total_budget_xof:,} + Condiments {condiments_xof:,} XOF)"
             if purchase.include_condiments_envelope
             else f"[MARCHE_APPOINT] Achats marché {purchase.business_date} ({purchase.total_budget_xof:,} XOF)"
         )
@@ -526,7 +561,7 @@ def complete_market_purchase(
             )
 
         expense_reason = (
-            f"Achats viandes ({purchase.total_budget_xof:,} XOF) et condiments ({DEFAULT_RESERVE_XOF:,} XOF) {purchase.business_date}"
+            f"Achats viandes ({purchase.total_budget_xof:,} XOF) et condiments ({condiments_xof:,} XOF) {purchase.business_date}"
             if purchase.include_condiments_envelope
             else f"Achats viandes ({purchase.total_budget_xof:,} XOF) {purchase.business_date}"
         )
@@ -919,17 +954,18 @@ def redate_market_reception(
         for item in purchase.items
     ]
     if purchase.include_condiments_envelope:
-        from caisse.domain.market_budget_rules import DEFAULT_MARKET_CONDIMENTS_KIT
+        from caisse.domain.market_budget_rules import condiments_kit
 
-        names = [str(c["name"]) for c in DEFAULT_MARKET_CONDIMENTS_KIT]
+        kit = condiments_kit(purchase.condiments_amount_xof)
+        names = [name for name, _, _ in kit]
         kit_ids = {
             a.name: str(a.id)
             for a in db.query(StockArticle).filter(StockArticle.name.in_(names)).all()
         }
         lines += [
-            (kit_ids[str(c["name"])], Decimal(c["quantity"]), Decimal(c["unit_price_xof"]), old_date)
-            for c in DEFAULT_MARKET_CONDIMENTS_KIT
-            if str(c["name"]) in kit_ids
+            (kit_ids[name], qty, unit_cost, old_date)
+            for name, qty, unit_cost in kit
+            if name in kit_ids
         ]
     lines = [line for line in lines if line[1] != 0 and line[3] != new_date]
     if not lines and old_date == new_date:
@@ -974,22 +1010,21 @@ def redate_market_reception(
 
 
 def _enter_condiments_kit(db: Session, purchase: MarketPurchaseList, user_id: str) -> None:
-    """Kit condiments hebdomadaire (120 000 XOF) : entré en stock à la réception du bon, si
-    le bon l'inclut."""
+    """Kit condiments hebdomadaire : entré en stock à la réception du bon, si le bon l'inclut,
+    valorisé au montant de l'enveloppe du bon (prix du panier type au prorata)."""
     if not purchase.include_condiments_envelope:
         return
-    from caisse.domain.market_budget_rules import DEFAULT_MARKET_CONDIMENTS_KIT
+    from caisse.domain.market_budget_rules import condiments_kit
 
-    for cond in DEFAULT_MARKET_CONDIMENTS_KIT:
+    amount = purchase.condiments_amount_xof
+    for name, qty, unit_cost in condiments_kit(amount):
         c_art = (
             db.query(StockArticle)
-            .filter(StockArticle.name == cond["name"])
+            .filter(StockArticle.name == name)
             .with_for_update()
             .first()
         )
         if c_art:
-            qty: Decimal = cond["quantity"]
-            unit_cost = Decimal(cond["unit_price_xof"])
             new_qty = c_art.quantity + qty
             new_avg = weighted_average_cost(
                 stock_qty=c_art.quantity,
@@ -1008,7 +1043,7 @@ def _enter_condiments_kit(db: Session, purchase: MarketPurchaseList, user_id: st
                     unit_cost_xof=unit_cost,
                     business_date=_stock_date_of(purchase),
                     user_id=user_id,
-                    reason=f"Kit condiments marché (120 000 XOF) #{purchase.business_date}",
+                    reason=f"Kit condiments marché ({amount:,} XOF) #{purchase.business_date}",
                 )
             )
 

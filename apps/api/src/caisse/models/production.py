@@ -30,6 +30,9 @@ class MarketPurchaseList(Base, TimestampMixin):
     __tablename__ = "market_purchase_lists"
     __table_args__ = (
         CheckConstraint("total_budget_xof >= 0", name="ck_market_purchase_lists_budget_positive"),
+        CheckConstraint(
+            "condiments_amount_xof >= 0", name="ck_market_purchase_lists_condiments_positive"
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
@@ -59,6 +62,11 @@ class MarketPurchaseList(Base, TimestampMixin):
     notes: Mapped[str | None] = mapped_column(String(255), nullable=True)
     include_condiments_envelope: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false"), nullable=False
+    )
+    # Montant de l'enveloppe condiments de ce bon (120 000 par défaut), modifiable tant que le
+    # bon est en brouillon ; compté seulement si `include_condiments_envelope`.
+    condiments_amount_xof: Mapped[int] = mapped_column(
+        Integer, default=120_000, server_default=text("120000"), nullable=False
     )
 
     items: Mapped[list["MarketPurchaseItem"]] = relationship(

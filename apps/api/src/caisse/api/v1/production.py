@@ -41,7 +41,9 @@ def create_market_purchase_endpoint(
 ) -> MarketPurchaseListOut:
     """Enregistre la liste des courses prévisionnelles avant d'aller au marché.
     Calcule le montant total en FCFA à décaisser."""
-    return production_service.create_market_purchase(db, current_user, payload)
+    return production_service.for_user(
+        production_service.create_market_purchase(db, current_user, payload), current_user
+    )
 
 
 @router.get(
@@ -55,7 +57,10 @@ def list_market_purchases_endpoint(
     date_from: DateFrom = None,
     date_to: DateTo = None,
 ) -> list[MarketPurchaseListOut]:
-    return production_service.list_market_purchases(db, date_from, date_to)
+    return [
+        production_service.for_user(p, current_user)
+        for p in production_service.list_market_purchases(db, date_from, date_to)
+    ]
 
 
 
@@ -69,7 +74,9 @@ def get_market_purchase_endpoint(
     current_user: CurrentUser,
     db: DbSession,
 ) -> MarketPurchaseListOut:
-    return production_service.get_market_purchase(db, purchase_id)
+    return production_service.for_user(
+        production_service.get_market_purchase(db, purchase_id), current_user
+    )
 
 
 @router.put(
@@ -85,7 +92,10 @@ def update_market_purchase_endpoint(
 ) -> MarketPurchaseListOut:
     """Met à jour les articles et quantités d'un bon en attente (DRAFT).
     Permet au Patron d'ajuster les quantités après analyse des écarts."""
-    return production_service.update_market_purchase(db, purchase_id, current_user, payload)
+    return production_service.for_user(
+        production_service.update_market_purchase(db, purchase_id, current_user, payload),
+        current_user,
+    )
 
 
 @router.get(
@@ -141,8 +151,9 @@ def cancel_market_purchase_endpoint(
     dans l'historique. L'économe n'annule que les bons qu'il a préparés. Un bon validé ou
     réceptionné ne peut pas être annulé (409 `PURCHASE_NOT_CANCELLABLE`). Rejouer l'annulation
     d'un bon déjà annulé ne change rien."""
-    return production_service.cancel_market_purchase(
-        db, purchase_id, payload, user=user, ctx=ctx
+    return production_service.for_user(
+        production_service.cancel_market_purchase(db, purchase_id, payload, user=user, ctx=ctx),
+        user,
     )
 
 

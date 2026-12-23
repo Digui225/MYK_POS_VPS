@@ -14136,6 +14136,20 @@
             "description": "Inclure la dotation hebdomadaire de condiments",
             "default": false
           },
+          "condiments_amount_xof": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condiments Amount Xof",
+            "description": "Montant de l'enveloppe condiments (Responsable / Admin, bon en brouillon ; vide : montant par d\u00e9faut)"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/MarketPurchaseItemCreate"
@@ -14216,6 +14230,18 @@
             "type": "boolean",
             "title": "Include Condiments Envelope",
             "default": false
+          },
+          "condiments_amount_xof": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condiments Amount Xof",
+            "description": "Montant de l'enveloppe condiments (masqu\u00e9 pour l'\u00e9conome)"
           },
           "items": {
             "items": {
@@ -14341,6 +14367,20 @@
             ],
             "title": "Include Condiments Envelope",
             "description": "Inclure la dotation hebdomadaire de condiments"
+          },
+          "condiments_amount_xof": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condiments Amount Xof",
+            "description": "Montant de l'enveloppe condiments (Responsable / Admin, bon en brouillon ; vide : montant par d\u00e9faut)"
           },
           "items": {
             "anyOf": [

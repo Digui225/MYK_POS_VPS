@@ -48,6 +48,25 @@ DEFAULT_MARKET_CONDIMENTS_KIT: list[MarketCondimentItem] = [
     {"name": "Poivron", "quantity": Decimal("0.385"), "unit_price_xof": 1300},          # 500
 ]
 
+KIT_TOTAL_XOF = sum(int(c["quantity"] * c["unit_price_xof"]) for c in DEFAULT_MARKET_CONDIMENTS_KIT)
+
+
+def condiments_kit(amount_xof: int) -> list[tuple[str, Decimal, Decimal]]:
+    """Kit condiments d'un bon : (article, quantité, coût unitaire). Les quantités restent celles
+    du panier type ; les prix suivent le montant de l'enveloppe du bon (au prorata), pour que la
+    valeur entrée en stock égale l'argent remis. Montant nul : pas de kit."""
+    if amount_xof <= 0:
+        return []
+    ratio = Decimal(amount_xof) / Decimal(KIT_TOTAL_XOF)
+    return [
+        (
+            str(c["name"]),
+            Decimal(c["quantity"]),
+            (Decimal(c["unit_price_xof"]) * ratio).quantize(Decimal("0.01")),
+        )
+        for c in DEFAULT_MARKET_CONDIMENTS_KIT
+    ]
+
 
 def calculate_market_budget_status(
     total_budget_xof: int,

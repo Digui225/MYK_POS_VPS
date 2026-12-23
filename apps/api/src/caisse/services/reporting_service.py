@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session
 
 from caisse.core.errors import ValidationError
 from caisse.domain import (
-    market_budget_rules,
     server_sales_rules,
     stock_rules,
     stock_watch_rules,
@@ -1089,8 +1088,8 @@ def _market_purchases_by_day(db: Session, date_from: date, date_to: date) -> dic
             paid_qty = Decimal(item.received_quantity or 0)
         if item.stock_date is not None:
             out[item.stock_date] += paid_qty * Decimal(item.unit_price_xof)
-    for day in reports_repo.market_kit_days(db, date_from, date_to):
-        out[day] += Decimal(market_budget_rules.DEFAULT_RESERVE_XOF)
+    for day, amount in reports_repo.market_kit_days(db, date_from, date_to):
+        out[day] += Decimal(amount)
     return {d: _xof(v) for d, v in out.items()}
 
 
@@ -1101,9 +1100,7 @@ def weekly_balance(db: Session, month: date) -> WeeklyBalanceOut:
         "revenue_xof": {d: total for d, _, total in reports_repo.sales_by_day(db, start, end)},
         "purchases_xof": _market_purchases_by_day(db, start, end),
         "bank_deposits_xof": reports_repo.bank_deposits_by_day(db, start, end),
-        "disbursements_xof": reports_repo.market_disbursements_by_day(
-            db, start, end, market_budget_rules.DEFAULT_RESERVE_XOF
-        ),
+        "disbursements_xof": reports_repo.market_disbursements_by_day(db, start, end),
     }
     weeks, total, weekend = weekly_balance_rules.build(month, daily)
     return WeeklyBalanceOut(

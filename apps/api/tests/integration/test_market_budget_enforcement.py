@@ -289,3 +289,108 @@ def test_market_purchase_with_and_without_condiments_envelope(
     assert len(expenses_hebdo) == 1
     assert expenses_hebdo[0].amount_xof == 140000
 
+
+
+def test_montant_des_condiments_modifiable_en_brouillon(
+    client: TestClient, db_session: Session
+) -> None:
+    """Le responsable change le montant de l'enveloppe condiments d'un bon en brouillon ; il
+    est figé à la validation, masqué à l'économe, décaissé tel quel et valorise le kit."""
+    from datetime import date as dt_date
+
+    from caisse.domain.market_budget_rules import KIT_TOTAL_XOF
+    from caisse.models.finance import CashExpense
+    from caisse.models.stock import StockMovement
+
+    _setup_users(db_session)
+    headers = {}
+    for pin, name in (("654321", "resp"), ("112233", "eco")):
+        res = client.post("/api/v1/auth/login", json={"pin": pin, "device_id": "pos-01"})
+        assert res.status_code == 200
+        headers[name] = {"Authorization": f"Bearer {res.json()['access_token']}", "X-Device-Id": "pos-01"}
+    client.post("/api/v1/sessions/open", headers=headers["resp"], json={"initial_amount_xof": 0})
+
+    boeuf = StockArticle(name="Boeuf Condiments Test", category="PROTEINE", unit="kg",
+                         out_mode="RECIPE")
+    tomate = StockArticle(name="Tomate", category="EPICERIE", unit="kg", out_mode="INVENTORY")
+    db_session.add_all([boeuf, tomate])
+    db_session.commit()
+    url = "/api/v1/production/market-purchases"
+
+    # sans montant : 120 000 par défaut
+    created = client.post(url, headers=headers["resp"], json={
+        "business_date": "2026-12-07", "include_condiments_envelope": True,
+        "items": [{"article_id": str(boeuf.id), "quantity": 5, "unit_price_xof": 4000}],
+    })
+    assert created.status_code == 201, created.text
+    bon = created.json()
+    assert bon["condiments_amount_xof"] == 120_000
+
+    # l'économe ne voit pas le montant et ne peut pas le changer
+    seen = client.get(f"{url}/{bon['id']}", headers=headers["eco"])
+    assert seen.status_code == 200 and seen.json()["condiments_amount_xof"] is None
+    assert all(p["condiments_amount_xof"] is None
+               for p in client.get(url, headers=headers["eco"]).json())
+    refused = client.put(f"{url}/{bon['id']}", headers=headers["eco"],
+                         json={"condiments_amount_xof": 1})
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "CONDIMENTS_AMOUNT_FORBIDDEN"
+
+    # le responsable le change en brouillon
+    assert client.put(f"{url}/{bon['id']}", headers=headers["resp"],
+                      json={"condiments_amount_xof": -5}).status_code == 422
+    changed = client.put(f"{url}/{bon['id']}", headers=headers["resp"],
+                         json={"condiments_amount_xof": 90_000})
+    assert changed.status_code == 200 and changed.json()["condiments_amount_xof"] == 90_000
+
+    # validation : décaissement = 20 000 + 90 000, puis montant figé
+    done = client.post(f"{url}/{bon['id']}/complete?deduct_from_cash_session=true",
+                       headers=headers["resp"])
+    assert done.status_code == 200, done.text
+    db_session.expire_all()
+    expense = db_session.query(CashExpense).filter(
+        CashExpense.business_date == dt_date(2026, 12, 7)).one()
+    assert expense.amount_xof == 110_000 and "90,000" in expense.reason
+    locked = client.put(f"{url}/{bon['id']}", headers=headers["resp"],
+                        json={"condiments_amount_xof": 100_000})
+    assert locked.status_code == 400
+
+    # réception : le kit entre au prorata (Tomate 15 kg à 1 000 x 90 000 / 120 000 = 750)
+    assert KIT_TOTAL_XOF == 120_000
+    assert receive_all_lines(client, headers["resp"], bon["id"]).status_code == 200
+    db_session.expire_all()
+    kit = db_session.query(StockMovement).filter(
+        StockMovement.article_id == tomate.id, StockMovement.type == "PURCHASE_IN").one()
+    assert kit.quantity == Decimal("15") and kit.unit_cost_xof == Decimal("750.00")
+    assert "90,000" in (kit.reason or "")
+
+    # bilan hebdo : décaissement au jour du bon, achats au jour de réception, avec 90 000
+    from caisse.services.weekly_balance_mail_service import week_month
+
+    def balance(month: str) -> dict:
+        return client.get("/api/v1/reports/weekly-balance", headers=headers["resp"],
+                          params={"month": month}).json()
+
+    assert balance("2026-12")["weeks"][0]["disbursements_xof"] == 110_000
+    received = balance(week_month(kit.business_date).strftime("%Y-%m"))
+    assert received["total"]["purchases_xof"] + received["weekend"]["purchases_xof"] == 110_000
+
+
+def test_seul_le_responsable_fixe_le_montant_a_la_creation(
+    client: TestClient, db_session: Session
+) -> None:
+    _setup_users(db_session)
+    res = client.post("/api/v1/auth/login", json={"pin": "112233", "device_id": "pos-01"})
+    headers = {"Authorization": f"Bearer {res.json()['access_token']}", "X-Device-Id": "pos-01"}
+    art = StockArticle(name="Boeuf Eco Test", category="PROTEINE", unit="kg", out_mode="RECIPE")
+    db_session.add(art)
+    db_session.commit()
+    body = {
+        "business_date": "2026-12-07", "include_condiments_envelope": True,
+        "items": [{"article_id": str(art.id), "quantity": 1, "unit_price_xof": 1000}],
+    }
+    refused = client.post("/api/v1/production/market-purchases", headers=headers,
+                          json={**body, "condiments_amount_xof": 50_000})
+    assert refused.status_code == 403
+    created = client.post("/api/v1/production/market-purchases", headers=headers, json=body)
+    assert created.status_code == 201 and created.json()["condiments_amount_xof"] is None

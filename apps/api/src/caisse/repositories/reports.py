@@ -499,15 +499,14 @@ def bank_deposits_by_day(db: Session, date_from: date, date_to: date) -> dict[da
     return {d: int(total or 0) for d, total in rows}
 
 
-def market_disbursements_by_day(
-    db: Session, date_from: date, date_to: date, condiments_xof: int
-) -> dict[date, int]:
+def market_disbursements_by_day(db: Session, date_from: date, date_to: date) -> dict[date, int]:
     """Argent remis sur les bons marché validés (budget + enveloppe condiments), au jour du bon."""
     rows = db.execute(
         select(
             MarketPurchaseList.business_date,
             MarketPurchaseList.total_budget_xof,
             MarketPurchaseList.include_condiments_envelope,
+            MarketPurchaseList.condiments_amount_xof,
         ).where(
             MarketPurchaseList.status.in_(("VALIDATED", "COMPLETED")),
             MarketPurchaseList.business_date >= date_from,
@@ -515,8 +514,8 @@ def market_disbursements_by_day(
         )
     )
     out: dict[date, int] = {}
-    for day, budget, envelope in rows:
-        out[day] = out.get(day, 0) + int(budget or 0) + (condiments_xof if envelope else 0)
+    for day, budget, envelope, condiments in rows:
+        out[day] = out.get(day, 0) + int(budget or 0) + (int(condiments) if envelope else 0)
     return out
 
 
@@ -538,10 +537,13 @@ def market_received_lines(
     )
 
 
-def market_kit_days(db: Session, date_from: date, date_to: date) -> list[date]:
-    """Jour d'entrée du kit condiments de chaque bon qui l'inclut : sa première ligne reçue."""
+def market_kit_days(db: Session, date_from: date, date_to: date) -> list[tuple[date, int]]:
+    """Jour d'entrée du kit condiments de chaque bon qui l'inclut (sa première ligne reçue) et
+    montant de son enveloppe."""
     rows = db.execute(
-        select(func.min(MarketPurchaseItem.stock_date))
+        select(
+            func.min(MarketPurchaseItem.stock_date), MarketPurchaseList.condiments_amount_xof
+        )
         .join(MarketPurchaseList, MarketPurchaseList.id == MarketPurchaseItem.purchase_list_id)
         .where(
             MarketPurchaseList.status != "CANCELLED",
@@ -550,4 +552,6 @@ def market_kit_days(db: Session, date_from: date, date_to: date) -> list[date]:
         )
         .group_by(MarketPurchaseList.id)
     )
-    return [d for (d,) in rows if d is not None and date_from <= d <= date_to]
+    return [
+        (d, int(amount)) for d, amount in rows if d is not None and date_from <= d <= date_to
+    ]

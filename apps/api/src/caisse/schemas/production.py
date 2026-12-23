@@ -65,6 +65,13 @@ class MarketPurchaseListCreate(BaseModel):
     include_condiments_envelope: bool = Field(
         False, description="Inclure la dotation hebdomadaire de condiments"
     )
+    condiments_amount_xof: int | None = Field(
+        None,
+        ge=0,
+        le=10_000_000,
+        description="Montant de l'enveloppe condiments (Responsable / Admin, bon en brouillon ; "
+        "vide : montant par défaut)",
+    )
     items: list[MarketPurchaseItemCreate] = Field(..., min_length=1)
 
 
@@ -72,6 +79,13 @@ class MarketPurchaseListUpdate(BaseModel):
     notes: str | None = Field(None, max_length=255)
     include_condiments_envelope: bool | None = Field(
         None, description="Inclure la dotation hebdomadaire de condiments"
+    )
+    condiments_amount_xof: int | None = Field(
+        None,
+        ge=0,
+        le=10_000_000,
+        description="Montant de l'enveloppe condiments (Responsable / Admin, bon en brouillon ; "
+        "vide : montant par défaut)",
     )
     items: list[MarketPurchaseItemCreate] | None = Field(
         None, description="Liste mise à jour des articles"
@@ -89,6 +103,9 @@ class MarketPurchaseListOut(BaseSchema):
     total_budget_xof: int
     notes: str | None
     include_condiments_envelope: bool = False
+    condiments_amount_xof: int | None = Field(
+        None, description="Montant de l'enveloppe condiments (masqué pour l'économe)"
+    )
     items: list[MarketPurchaseItemOut]
     created_at: datetime
     received_at: datetime | None = None
