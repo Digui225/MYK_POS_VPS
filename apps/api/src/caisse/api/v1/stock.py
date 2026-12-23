@@ -19,6 +19,7 @@ from caisse.schemas.stock import (
     StockConsumptionOut,
     StockCountCreate,
     StockItemResponse,
+    StockKitchenOutCorrection,
     StockKitchenOutCreate,
     StockLossCreate,
     StockMovementOut,
@@ -151,6 +152,36 @@ def kitchen_out(
     idempotency_key: IdempotencyKey,
 ) -> StockOperationOut:
     result, replayed = stock_service.kitchen_out(
+        db, body, key=idempotency_key, path=request.url.path, user=user, ctx=ctx
+    )
+    if replayed:
+        apply_replay_headers(response)
+    return result
+
+
+@router.post(
+    "/stock/kitchen-outs/corrections",
+    response_model=StockOperationOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Corriger une sortie cuisine",
+    description="""Erreur de saisie : on donne la bonne quantité sortie pour l'article ce
+jour-là (0 = annuler). L'écart passe en mouvement `KITCHEN_OUT` inverse à la même date, au coût
+des sorties du jour ; le stock et la consommation se recalculent, rien n'est effacé. 422 s'il
+n'y a pas de sortie ce jour-là, si la quantité ne change pas ou si la journée est à venir.
+Économe, responsable ou admin.
+"""
+    + _OPERATION_ERRORS,
+)
+def correct_kitchen_out(
+    body: StockKitchenOutCorrection,
+    user: EconomeOnly,
+    db: DbSession,
+    ctx: Ctx,
+    request: Request,
+    response: Response,
+    idempotency_key: IdempotencyKey,
+) -> StockOperationOut:
+    result, replayed = stock_service.correct_kitchen_out(
         db, body, key=idempotency_key, path=request.url.path, user=user, ctx=ctx
     )
     if replayed:

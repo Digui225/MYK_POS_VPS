@@ -324,6 +324,9 @@ def consumption_report(db: Session, date_from: date, date_to: date) -> StockCons
         cell = per_day[(article_id, day)]
         cell[0] += quantity
         cell[1] += Decimal(stock_rules.value_xof(quantity, unit_cost))
+    # une sortie corrigée à 0 ne compte plus comme jour de sortie
+    for cell_key in [k for k, cell in per_day.items() if cell[0] == 0]:
+        del per_day[cell_key]
     dates = sorted({day for _, day in per_day})
     moved = {article_id for article_id, _ in per_day}
     articles = [

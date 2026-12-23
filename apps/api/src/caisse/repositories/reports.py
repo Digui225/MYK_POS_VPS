@@ -466,3 +466,20 @@ def kitchen_outs(
         )
     )
     return [(str(a), d, -Decimal(q), Decimal(c)) for a, d, q, c in rows]
+
+
+def kitchen_out_day(db: Session, article_id: str, day: date) -> tuple[Decimal, Decimal]:
+    """Sortie cuisine nette d'un article sur une journée : (quantité sortie, valeur en F)."""
+    rows = db.execute(
+        select(StockMovement.quantity, StockMovement.unit_cost_xof).where(
+            StockMovement.type == StockMovementType.KITCHEN_OUT,
+            StockMovement.article_id == article_id,
+            StockMovement.business_date == day,
+        )
+    )
+    quantity = Decimal(0)
+    value = Decimal(0)
+    for q, c in rows:
+        quantity -= Decimal(q)
+        value -= Decimal(q) * Decimal(c)
+    return quantity, value

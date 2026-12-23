@@ -16,7 +16,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from caisse.core import idempotency
-from caisse.core.errors import IdempotencyConflictError, NotFoundError, StockArticleNameExistsError
+from caisse.core.errors import (
+    IdempotencyConflictError,
+    NotFoundError,
+    StockArticleNameExistsError,
+    ValidationError,
+)
 from caisse.domain import stock_rules
 from caisse.domain.enums import StockMovementType
 from caisse.domain.money import to_unit_rate, to_xof
@@ -25,6 +30,7 @@ from caisse.models.order import Order
 from caisse.models.stock import ProductComponent, StockArticle, StockMovement
 from caisse.models.user import User
 from caisse.repositories import orders as orders_repo
+from caisse.repositories import reports as reports_repo
 from caisse.repositories import stock as stock_repo
 from caisse.schemas.common import ApiWarning
 from caisse.schemas.stock import (
@@ -35,6 +41,7 @@ from caisse.schemas.stock import (
     StockArticleOut,
     StockArticleUpdate,
     StockCountCreate,
+    StockKitchenOutCorrection,
     StockKitchenOutCreate,
     StockLossCreate,
     StockMovementOut,
@@ -305,7 +312,13 @@ def _run_idempotent(
     *,
     key: str,
     path: str,
-    body: StockReceiptCreate | StockLossCreate | StockCountCreate | StockKitchenOutCreate,
+    body: (
+        StockReceiptCreate
+        | StockLossCreate
+        | StockCountCreate
+        | StockKitchenOutCreate
+        | StockKitchenOutCorrection
+    ),
     user: User,
     operation: Callable[[], StockOperationOut],
 ) -> tuple[StockOperationOut, bool]:
@@ -486,6 +499,65 @@ def kitchen_out(
             reason=body.reason,
         )
         return _operation_out(movements, articles)
+
+    return _run_idempotent(db, key=key, path=path, body=body, user=user, operation=operation)
+
+
+def correct_kitchen_out(
+    db: Session,
+    body: StockKitchenOutCorrection,
+    *,
+    key: str,
+    path: str,
+    user: User,
+    ctx: Any = None,
+) -> tuple[StockOperationOut, bool]:
+    """Corrige la sortie cuisine d'un article sur une journée (erreur de saisie) : on donne la
+    bonne quantité, l'écart devient un mouvement `KITCHEN_OUT` inverse à la même date, au coût
+    des sorties de ce jour. La consommation et le stock se recalculent ; rien n'est effacé."""
+
+    def operation() -> StockOperationOut:
+        if body.business_date > max(business_day(db), utcnow().date()):
+            raise ValidationError("Pas de correction sur une journée à venir")
+        articles = _lock_existing(db, [str(body.article_id)])
+        article = articles[str(body.article_id)]
+        entered, value = reports_repo.kitchen_out_day(db, str(article.id), body.business_date)
+        if entered <= 0:
+            raise ValidationError(
+                "Aucune sortie cuisine à corriger ce jour-là",
+                meta={"article_id": str(article.id), "business_date": str(body.business_date)},
+            )
+        target = stock_rules.quantize_qty(body.quantity)
+        if target == entered:
+            raise ValidationError("La quantité est déjà celle-là")
+        unit_cost = value / entered
+        movement = move(
+            db,
+            article,
+            StockMovementType.KITCHEN_OUT,
+            entered - target,
+            unit_cost=unit_cost,
+            business_date=body.business_date,
+            user_id=str(user.id),
+            reason=f"Correction : {body.reason}",
+        )
+        db.flush()
+        audit_service.log(
+            db,
+            "stock.kitchen_out.correct",
+            ctx=ctx,
+            user_id=str(user.id),
+            entity="stock_movement",
+            entity_id=str(movement.id),
+            before={"quantity": float(entered)},
+            after={
+                "business_date": str(body.business_date),
+                "article": article.name,
+                "quantity": float(target),
+            },
+            reason=body.reason,
+        )
+        return _operation_out([movement], articles)
 
     return _run_idempotent(db, key=key, path=path, body=body, user=user, operation=operation)
 

@@ -159,3 +159,75 @@ def test_suivi_conso_se_coche_et_se_decoche(client: TestClient, db_session: Sess
         params={"date_from": "2026-12-07", "date_to": "2026-12-01"},
     )
     assert bad.status_code == 422
+
+
+def _correct(client: TestClient, h: dict[str, str], key: str, article_id: str, day: str, qty: float):
+    return client.post(
+        "/api/v1/stock/kitchen-outs/corrections",
+        headers={**h, "Idempotency-Key": key},
+        json={"article_id": article_id, "business_date": day, "quantity": qty, "reason": "Erreur de saisie"},
+    )
+
+
+def test_corriger_une_sortie_cuisine(client: TestClient, db_session: Session) -> None:
+    _econome(db_session)
+    resp = _headers(client, "654321")
+    eco = _headers(client, "112233")
+    caissier = _headers(client, "123456")
+    oignon = _article(client, resp, "Oignon violet", "kg", True)
+    tomate = _article(client, resp, "Tomate", "kg", True)
+    _receive(client, resp, "rec-oignon", oignon, 6, 1000)
+    _receive(client, resp, "rec-tomate", tomate, 10, 500)
+    assert _out(client, eco, "o-1", "2026-12-01", [(oignon, 6), (tomate, 2)]).status_code == 201
+    assert _out(client, eco, "o-2", "2026-12-02", [(tomate, 3)]).status_code == 201
+
+    assert _correct(client, caissier, "c-0", oignon, "2026-12-01", 0).status_code == 403
+    # rien sorti ce jour-là / même quantité / jour à venir
+    assert _correct(client, eco, "c-1", oignon, "2026-12-02", 0).status_code == 422
+    assert _correct(client, eco, "c-2", oignon, "2026-12-01", 6).status_code == 422
+    assert _correct(client, eco, "c-3", oignon, "2099-01-01", 0).status_code == 422
+    bad_reason = client.post(
+        "/api/v1/stock/kitchen-outs/corrections",
+        headers={**eco, "Idempotency-Key": "c-4"},
+        json={"article_id": oignon, "business_date": "2026-12-01", "quantity": 0, "reason": ""},
+    )
+    assert bad_reason.status_code == 422
+
+    # 6 → 0 : l'oignon revient en stock, la journée ne compte plus pour lui
+    fix = _correct(client, eco, "c-5", oignon, "2026-12-01", 0)
+    assert fix.status_code == 201, fix.text
+    m = fix.json()["movements"][0]
+    assert m["type"] == "KITCHEN_OUT" and m["quantity"] == 6.0
+    assert m["reason"] == "Correction : Erreur de saisie"
+    assert client.get(f"/api/v1/stock/articles/{oignon}", headers=resp).json()["quantity"] == 6.0
+    # rejeu
+    again = _correct(client, eco, "c-5", oignon, "2026-12-01", 0)
+    assert again.status_code == 200 and again.headers.get("Idempotent-Replay") == "true"
+    # tomate 3 → 1 : une partie revient
+    assert _correct(client, eco, "c-6", tomate, "2026-12-02", 1).status_code == 201
+    # et on peut remonter : 1 → 4
+    assert _correct(client, eco, "c-7", tomate, "2026-12-02", 4).status_code == 201
+    assert client.get(f"/api/v1/stock/articles/{tomate}", headers=resp).json()["quantity"] == 4.0
+
+    body = client.get(
+        "/api/v1/stock/consumption",
+        headers=eco,
+        params={"date_from": "2026-12-01", "date_to": "2026-12-07"},
+    ).json()
+    by_name = {a["name"]: a for a in body["articles"]}
+    assert by_name["Oignon violet"]["days"] == []
+    assert by_name["Oignon violet"]["total_quantity"] == 0.0
+    assert by_name["Oignon violet"]["stock_quantity"] == 6.0
+    assert by_name["Tomate"]["days"] == [
+        {"business_date": "2026-12-01", "quantity": 2.0, "value_xof": 1000},
+        {"business_date": "2026-12-02", "quantity": 4.0, "value_xof": 2000},
+    ]
+    assert body["total_xof"] == 3000
+
+    report = client.get(
+        "/api/v1/reports/stock",
+        headers=resp,
+        params={"date_from": "2026-12-01", "date_to": "2026-12-07"},
+    ).json()
+    row = next(a for a in report["articles"] if a["name"] == "Oignon violet")
+    assert row["kitchen_out_quantity"] == 0.0

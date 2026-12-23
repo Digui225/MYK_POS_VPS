@@ -259,6 +259,34 @@ class StockKitchenOutCreate(_Operation):
     )
 
 
+class StockKitchenOutCorrection(BaseModel):
+    """Corriger une sortie cuisine mal saisie : on donne la bonne quantité du jour, l'écart
+    est passé en mouvement `KITCHEN_OUT` inverse à la même date (le journal reste complet)."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "article_id": "…",
+                    "business_date": "2026-12-22",
+                    "quantity": 0,
+                    "reason": "Saisie 6 au lieu de 0",
+                }
+            ]
+        }
+    )
+
+    article_id: str = Field(description="Article concerné")
+    business_date: date = Field(description="Journée de la sortie à corriger")
+    quantity: Quantity = Field(
+        ge=Decimal(0),
+        max_digits=12,
+        decimal_places=3,
+        description="Bonne quantité sortie ce jour-là (0 = annuler la sortie)",
+    )
+    reason: str = Field(min_length=3, max_length=255, description="Pourquoi on corrige")
+
+
 class CountLine(BaseModel):
     article_id: str = Field(description="Article compté")
     counted_quantity: Quantity = Field(

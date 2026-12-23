@@ -3894,6 +3894,106 @@
         }
       }
     },
+    "/api/v1/stock/kitchen-outs/corrections": {
+      "post": {
+        "tags": [
+          "Stock"
+        ],
+        "summary": "Corriger une sortie cuisine",
+        "description": "Erreur de saisie : on donne la bonne quantit\u00e9 sortie pour l'article ce\njour-l\u00e0 (0 = annuler). L'\u00e9cart passe en mouvement `KITCHEN_OUT` inverse \u00e0 la m\u00eame date, au co\u00fbt\ndes sorties du jour ; le stock et la consommation se recalculent, rien n'est effac\u00e9. 422 s'il\nn'y a pas de sortie ce jour-l\u00e0, si la quantit\u00e9 ne change pas ou si la journ\u00e9e est \u00e0 venir.\n\u00c9conome, responsable ou admin.\n\nIdempotent (`Idempotency-Key` obligatoire) : un rejeu renvoie la r\u00e9ponse d'origine en `200`\navec `Idempotent-Replay: true`, sans second mouvement.\n\nWarning `STOCK_NEGATIVE_WARNING` (`meta.article_id`, `meta.quantity`) si un article passe\nsous z\u00e9ro : rien n'est bloqu\u00e9.\n\nErreurs : `404 NOT_FOUND` (`meta.article_ids` : articles inconnus), `409 IDEMPOTENCY_CONFLICT`,\n`422 VALIDATION_ERROR` (article pr\u00e9sent deux fois, quantit\u00e9 \u2264 0\u2026).",
+        "operationId": "correct_kitchen_out_api_v1_stock_kitchen_outs_corrections_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Device-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          },
+          {
+            "name": "x-request-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Request-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cl\u00e9 unique g\u00e9n\u00e9r\u00e9e par le front",
+              "title": "Idempotency-Key"
+            },
+            "description": "Cl\u00e9 unique g\u00e9n\u00e9r\u00e9e par le front"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockKitchenOutCorrection"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockOperationOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stock/consumption": {
       "get": {
         "tags": [
@@ -18941,6 +19041,59 @@
           "lines"
         ],
         "title": "StockCountCreate"
+      },
+      "StockKitchenOutCorrection": {
+        "properties": {
+          "article_id": {
+            "type": "string",
+            "title": "Article Id",
+            "description": "Article concern\u00e9"
+          },
+          "business_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Business Date",
+            "description": "Journ\u00e9e de la sortie \u00e0 corriger"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,9}|(?=[\\d.]{1,13}0*$)\\d{0,9}\\.\\d{0,3}0*$)"
+              }
+            ],
+            "title": "Quantity",
+            "description": "Bonne quantit\u00e9 sortie ce jour-l\u00e0 (0 = annuler la sortie)"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 3,
+            "title": "Reason",
+            "description": "Pourquoi on corrige"
+          }
+        },
+        "type": "object",
+        "required": [
+          "article_id",
+          "business_date",
+          "quantity",
+          "reason"
+        ],
+        "title": "StockKitchenOutCorrection",
+        "description": "Corriger une sortie cuisine mal saisie : on donne la bonne quantit\u00e9 du jour, l'\u00e9cart\nest pass\u00e9 en mouvement `KITCHEN_OUT` inverse \u00e0 la m\u00eame date (le journal reste complet).",
+        "examples": [
+          {
+            "article_id": "\u2026",
+            "business_date": "2026-12-22",
+            "quantity": 0,
+            "reason": "Saisie 6 au lieu de 0"
+          }
+        ]
       },
       "StockKitchenOutCreate": {
         "properties": {
